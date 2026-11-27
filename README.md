@@ -92,7 +92,7 @@ Create a Groq key for `GROQ_API_KEY`. Default model: `openai/gpt-oss-20b`. The A
 Connect the GitHub repo to Cloudflare Pages:
 
 - Framework preset: Vite
-- Build command: `npm run build`
+- Build command: `npm run build:safe` (build + secret scan; Cloudflare will fail the deploy if a secret reaches `dist/`)
 - Build output directory: `dist`
 - Root directory: `/`
 
