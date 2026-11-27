@@ -1,0 +1,444 @@
+import {
+  Bell,
+  ChevronRight,
+  Download,
+  LogOut,
+  Shield,
+  Sparkles,
+  Trash2,
+  UserRound
+} from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input, Select } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useToast } from "@/components/ui/toast";
+import { useAuth } from "@/auth";
+import {
+  deleteAccount,
+  exportMyData,
+  getCurrentAiUsage,
+  getGoals,
+  resetMyData,
+  saveGoals,
+  savePushSubscription
+} from "@/lib/api";
+import { TIMEZONES } from "@/lib/date";
+import { ACTIVITY_LABELS, GOAL_LABELS, RATE_LABELS, calculateGoals, defaultGoalInput, goalsFromCalculator, type GoalCalculatorInput } from "@/lib/goals";
+import { downloadJson, formatNumber } from "@/lib/utils";
+import { VAPID_PUBLIC_KEY } from "@/lib/supabase";
+import type { ActivityLevel, BiologicalSex, GoalRate, GoalType, ThemePreference, UnitSystem } from "@/lib/types";
+
+export function SettingsPage() {
+  const { profile, patchProfile, signOut, isDemo } = useAuth();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const goalsQuery = useQuery({ queryKey: ["goals", profile?.id], queryFn: () => getGoals(profile!.id), enabled: Boolean(profile) });
+  const usageQuery = useQuery({ queryKey: ["ai-usage"], queryFn: getCurrentAiUsage, enabled: Boolean(profile) });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  async function updateProfile(patch: Parameters<typeof patchProfile>[0]) {
+    try {
+      await patchProfile(patch);
+      toast("Settings saved.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not save settings.", "error");
+    }
+  }
+
+  async function requestNotifications() {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      toast("Notifications are not available on this browser.", "error");
+      return;
+    }
+    if (!VAPID_PUBLIC_KEY) {
+      toast("Push notifications are not configured yet.", "error");
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        toast("Notification permission was not granted.", "error");
+        return;
+      }
+      const registration = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error("Notifications need the installed app or a reload. Try again after refreshing.")), 5000)
+        )
+      ]);
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+      await savePushSubscription(subscription.toJSON());
+      toast("Daily reminder enabled.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not enable notifications.", "error");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function exportData() {
+    setBusy("export");
+    try {
+      const data = await exportMyData();
+      downloadJson(`tracker-export-${new Date().toISOString().slice(0, 10)}.json`, data);
+      toast("Export downloaded.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not export data.", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function resetData() {
+    if (!window.confirm("Delete all food logs, water, weight and saved meals? Your account stays.")) return;
+    setBusy("reset");
+    try {
+      await resetMyData();
+      void queryClient.invalidateQueries();
+      toast("Your tracking data was reset.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not reset data.", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeAccount() {
+    if (!window.confirm("Delete your account and all your data permanently? This cannot be undone.")) return;
+    setBusy("delete");
+    try {
+      await deleteAccount();
+      await signOut();
+      if (isDemo) toast("Demo data reset.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not delete the account.", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!profile) return null;
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">Your account</p>
+        <h1 className="mt-1.5 text-[30px] font-semibold tracking-[-0.04em]">Settings</h1>
+        <p className="mt-1 text-[13px] text-muted-foreground">Targets, units, reminders and your data.</p>
+      </header>
+
+      <Section icon={UserRound} title="Profile" description="How the app addresses you and counts your day.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label-base" htmlFor="display-name">Display name</label>
+            <Input
+              id="display-name"
+              defaultValue={profile.display_name}
+              onBlur={(event) => {
+                if (event.target.value.trim() && event.target.value.trim() !== profile.display_name) {
+                  void updateProfile({ display_name: event.target.value.trim() });
+                }
+              }}
+            />
+          </div>
+          <div>
+            <label className="label-base" htmlFor="email">Email</label>
+            <Input id="email" value={profile.email} disabled />
+          </div>
+          <div>
+            <label className="label-base" htmlFor="timezone-setting">Timezone</label>
+            <Select id="timezone-setting" value={profile.timezone} onChange={(event) => void updateProfile({ timezone: event.target.value })}>
+              {TIMEZONES.map((zone) => <option key={zone}>{zone}</option>)}
+            </Select>
+          </div>
+          <div>
+            <label className="label-base" htmlFor="day-start">Day starts at</label>
+            <Select id="day-start" value={profile.day_start_hour} onChange={(event) => void updateProfile({ day_start_hour: Number(event.target.value) })}>
+              {Array.from({ length: 12 }).map((_, hour) => (
+                <option key={hour} value={hour}>{hour === 0 ? "12:00 AM" : `${hour}:00 AM`}</option>
+              ))}
+            </Select>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label-base" htmlFor="units">Units</label>
+            <Select id="units" value={profile.units} onChange={(event) => void updateProfile({ units: event.target.value as UnitSystem })}>
+              <option value="metric">Metric (kg, cm)</option>
+              <option value="imperial">Imperial (lb, ft)</option>
+            </Select>
+          </div>
+          <div>
+            <label className="label-base" htmlFor="theme">Appearance</label>
+            <Select id="theme" value={profile.theme} onChange={(event) => void updateProfile({ theme: event.target.value as ThemePreference })}>
+              <option value="system">Follow system</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </Select>
+          </div>
+        </div>
+      </Section>
+
+      <GoalSettings profileId={profile.id} goals={goalsQuery.data ?? null} onSaved={() => void queryClient.invalidateQueries({ queryKey: ["goals"] })} />
+
+      <Section icon={Bell} title="Reminders" description="One daily nudge at 8:00 PM in your timezone.">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[12px] font-medium">Daily reminder</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">A quiet reminder if you have not logged by evening.</p>
+          </div>
+          <Button variant="outline" onClick={requestNotifications} disabled={pushBusy}>
+            <Bell className="size-4" /> {pushBusy ? "Enabling…" : "Enable notifications"}
+          </Button>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+          <div>
+            <p className="text-[12px] font-medium">Weekly leaderboard</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Show your goal-hit days to friends.</p>
+          </div>
+          <Switch
+            checked={profile.leaderboard_opt_in}
+            onCheckedChange={(next) => void updateProfile({ leaderboard_opt_in: next })}
+            label="Show me on the leaderboard"
+          />
+        </div>
+      </Section>
+
+      <Section icon={Sparkles} title="AI usage" description="Natural-language parsing has a daily cap to keep the app free.">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-[22px] font-semibold numeric">
+              {usageQuery.data?.requests ?? 0}
+              <span className="text-[12px] font-normal text-muted-foreground"> / {usageQuery.data?.limit ?? 30} today</span>
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              Cached foods and saved meals do not use AI requests.
+            </p>
+          </div>
+          <div className="h-2 w-32 overflow-hidden rounded-full bg-track">
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{ width: `${Math.min(100, ((usageQuery.data?.requests ?? 0) / (usageQuery.data?.limit ?? 30)) * 100)}%` }}
+            />
+          </div>
+        </div>
+      </Section>
+
+      <Section icon={Download} title="Your data" description="Export or clear everything. You own this.">
+        <div className="space-y-2">
+          <Button variant="outline" className="w-full justify-start" onClick={exportData} disabled={busy !== null}>
+            <Download className="size-4" /> Export all data as JSON
+            <ChevronRight className="ml-auto size-3.5 text-muted-foreground" />
+          </Button>
+          <Button variant="outline" className="w-full justify-start text-destructive hover:text-destructive" onClick={resetData} disabled={busy !== null}>
+            <Trash2 className="size-4" /> Reset tracking data
+            <ChevronRight className="ml-auto size-3.5 text-muted-foreground" />
+          </Button>
+          <Button variant="ghost" className="w-full justify-start text-destructive hover:text-destructive" onClick={removeAccount} disabled={busy !== null}>
+            <Trash2 className="size-4" /> Delete account
+          </Button>
+        </div>
+      </Section>
+
+      {profile.role === "admin" && (
+        <Link to="/admin" className="flex items-center justify-between rounded-xl border border-primary/25 bg-primary/[0.06] p-4 transition-colors hover:bg-primary/10">
+          <div className="flex items-center gap-3">
+            <Shield className="size-4 text-primary" />
+            <div>
+              <p className="text-[12px] font-semibold">Admin console</p>
+              <p className="text-[10px] text-muted-foreground">Users, shared foods and logs</p>
+            </div>
+          </div>
+          <ChevronRight className="size-4 text-primary" />
+        </Link>
+      )}
+
+      {!isDemo && (
+        <Button variant="ghost" className="w-full" onClick={() => void signOut()}>
+          <LogOut className="size-4" /> Sign out
+        </Button>
+      )}
+      <p className="pb-4 text-center text-[10px] text-muted-foreground">
+        Tracker · A small, free calorie tracker. Not medical advice.
+      </p>
+    </div>
+  );
+}
+
+function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals: import("@/lib/types").Goals | null; onSaved: () => void }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const initial = useMemo<GoalCalculatorInput>(() => {
+    if (!goals) return defaultGoalInput();
+    return {
+      age: goals.age,
+      sex: goals.sex,
+      height_cm: goals.height_cm,
+      weight_kg: goals.weight_kg,
+      target_weight_kg: goals.target_weight_kg,
+      activity_level: goals.activity_level,
+      goal_type: goals.goal_type,
+      rate: goals.rate,
+      calorie_override: null
+    };
+  }, [goals]);
+  const [input, setInput] = useState<GoalCalculatorInput>(initial);
+  const plan = useMemo(() => calculateGoals(input), [input]);
+
+  useEffect(() => {
+    setInput(initial);
+  }, [initial]);
+
+  function update<K extends keyof GoalCalculatorInput>(key: K, value: GoalCalculatorInput[K]) {
+    setInput((current) => ({ ...current, [key]: value }));
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const next = goalsFromCalculator(input);
+      await saveGoals(profileId, { ...next, user_id: profileId });
+      onSaved();
+      setOpen(false);
+      toast("Daily targets updated.", "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not update targets.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section icon={Sparkles} title="Daily targets" description="Recalculate from your body stats, or set calories manually.">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex gap-6">
+          {[
+            ["Calories", goals?.calories ?? plan.calories, "kcal"],
+            ["Protein", goals?.protein_g ?? plan.protein_g, "g"],
+            ["Carbs", goals?.carbs_g ?? plan.carbs_g, "g"],
+            ["Fat", goals?.fat_g ?? plan.fat_g, "g"]
+          ].map(([label, value, unit]) => (
+            <div key={label}>
+              <p className="text-[20px] font-semibold leading-none numeric">{formatNumber(Number(value))}<span className="ml-0.5 text-[10px] font-normal text-muted-foreground">{unit}</span></p>
+              <p className="mt-1 text-[9px] uppercase tracking-wide text-muted-foreground">{label}</p>
+            </div>
+          ))}
+        </div>
+        <Button variant="outline" onClick={() => { setInput(initial); setOpen((current) => !current); }}>
+          {open ? "Close" : "Adjust targets"}
+        </Button>
+      </div>
+
+      {open && (
+        <form onSubmit={submit} className="mt-5 space-y-4 border-t border-border pt-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="label-base" htmlFor="settings-age">Age</label>
+              <Input id="settings-age" type="number" value={input.age} onChange={(event) => update("age", Number(event.target.value))} />
+            </div>
+            <div>
+              <label className="label-base" htmlFor="settings-height">Height cm</label>
+              <Input id="settings-height" type="number" value={input.height_cm} onChange={(event) => update("height_cm", Number(event.target.value))} />
+            </div>
+            <div>
+              <label className="label-base" htmlFor="settings-weight">Weight kg</label>
+              <Input id="settings-weight" type="number" step={0.1} value={input.weight_kg} onChange={(event) => update("weight_kg", Number(event.target.value))} />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label-base" htmlFor="settings-sex">Sex used for BMR</label>
+              <Select id="settings-sex" value={input.sex} onChange={(event) => update("sex", event.target.value as BiologicalSex)}>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other / prefer not to say</option>
+              </Select>
+            </div>
+            <div>
+              <label className="label-base" htmlFor="settings-activity">Activity</label>
+              <Select id="settings-activity" value={input.activity_level} onChange={(event) => update("activity_level", event.target.value as ActivityLevel)}>
+                {(Object.keys(ACTIVITY_LABELS) as ActivityLevel[]).map((level) => <option key={level} value={level}>{ACTIVITY_LABELS[level].label}</option>)}
+              </Select>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label-base" htmlFor="settings-goal">Goal</label>
+              <Select id="settings-goal" value={input.goal_type} onChange={(event) => update("goal_type", event.target.value as GoalType)}>
+                {(Object.keys(GOAL_LABELS) as GoalType[]).map((goal) => <option key={goal} value={goal}>{GOAL_LABELS[goal]}</option>)}
+              </Select>
+            </div>
+            <div>
+              <label className="label-base" htmlFor="settings-rate">Pace</label>
+              <Select id="settings-rate" value={input.rate} onChange={(event) => update("rate", event.target.value as GoalRate)} disabled={input.goal_type === "maintain"}>
+                {(Object.keys(RATE_LABELS) as GoalRate[]).map((rate) => <option key={rate} value={rate}>{RATE_LABELS[rate].label} · {RATE_LABELS[rate].delta} kcal</option>)}
+              </Select>
+            </div>
+          </div>
+          <div>
+            <label className="label-base" htmlFor="settings-calories">Calorie target (leave as suggested or override)</label>
+            <div className="flex items-center gap-3">
+              <Input
+                id="settings-calories"
+                type="number"
+                value={input.calorie_override ?? plan.calories}
+                onChange={(event) => update("calorie_override", Number(event.target.value))}
+              />
+              <span className="shrink-0 text-[11px] text-muted-foreground">Suggested {plan.calories}</span>
+            </div>
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/[0.06] px-3 py-2 text-[11px]">
+            <span className="text-muted-foreground">New target</span>
+            <span className="font-semibold text-primary">{plan.calories} kcal · {plan.protein_g}p / {plan.carbs_g}c / {plan.fat_g}f</span>
+          </div>
+          <Button type="submit" className="w-full" disabled={busy}>{busy ? "Saving…" : "Save targets"}</Button>
+        </form>
+      )}
+    </Section>
+  );
+}
+
+function Section({
+  icon: Icon,
+  title,
+  description,
+  children
+}: {
+  icon: typeof UserRound;
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted-foreground">
+          <Icon className="size-4" />
+        </span>
+        <div>
+          <h2 className="text-[13px] font-semibold">{title}</h2>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{description}</p>
+        </div>
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)));
+}

@@ -1,0 +1,164 @@
+import type { ActivityLevel, BiologicalSex, GoalRate, GoalType, Goals } from "./types";
+import { clamp, round } from "./utils";
+
+export type GoalCalculatorInput = {
+  age: number;
+  sex: BiologicalSex;
+  height_cm: number;
+  weight_kg: number;
+  target_weight_kg?: number | null;
+  activity_level: ActivityLevel;
+  goal_type: GoalType;
+  rate: GoalRate;
+  calorie_override?: number | null;
+};
+
+export const ACTIVITY_LABELS: Record<ActivityLevel, { label: string; hint: string; factor: number }> = {
+  sedentary: { label: "Sedentary", hint: "Desk job, little movement", factor: 1.2 },
+  light: { label: "Lightly active", hint: "Walks or trains 1–2 days a week", factor: 1.375 },
+  moderate: { label: "Moderately active", hint: "Trains 3–4 days a week", factor: 1.55 },
+  active: { label: "Active", hint: "Trains 5–6 days a week", factor: 1.725 },
+  very_active: { label: "Very active", hint: "Physical job or twice-daily training", factor: 1.9 }
+};
+
+export const RATE_LABELS: Record<GoalRate, { label: string; hint: string; delta: number }> = {
+  gentle: { label: "Gentle", hint: "Slow and sustainable", delta: 250 },
+  steady: { label: "Steady", hint: "A balanced pace", delta: 500 },
+  driven: { label: "Driven", hint: "Faster, harder to sustain", delta: 750 }
+};
+
+export const GOAL_LABELS: Record<GoalType, string> = {
+  lose: "Lose fat",
+  maintain: "Maintain",
+  gain: "Gain muscle"
+};
+
+export function bmr(input: Pick<GoalCalculatorInput, "age" | "sex" | "height_cm" | "weight_kg">) {
+  const base = 10 * input.weight_kg + 6.25 * input.height_cm - 5 * input.age;
+  if (input.sex === "male") return base + 5;
+  if (input.sex === "female") return base - 161;
+  return base - 78;
+}
+
+export function tdee(input: Pick<GoalCalculatorInput, "age" | "sex" | "height_cm" | "weight_kg" | "activity_level">) {
+  return bmr(input) * ACTIVITY_LABELS[input.activity_level].factor;
+}
+
+export function calorieFloor(sex: BiologicalSex) {
+  if (sex === "female") return 1200;
+  if (sex === "male") return 1500;
+  return 1350;
+}
+
+export function macrosFor(calories: number, weightKg: number, goalType: GoalType) {
+  const proteinPerKg = goalType === "lose" ? 2.0 : goalType === "gain" ? 1.8 : 1.8;
+  const protein = Math.round(clamp(proteinPerKg * weightKg, 50, 220));
+  const fat = Math.round(clamp((calories * 0.25) / 9, weightKg * 0.6, 140));
+  const remaining = Math.max(0, calories - protein * 4 - fat * 9);
+  const carbs = Math.round(remaining / 4);
+  const fiber = Math.round((calories / 1000) * 14);
+  const sugar = Math.round((calories * 0.1) / 4);
+  return { protein_g: protein, fat_g: fat, carbs_g: carbs, fiber_g: fiber, sugar_g: sugar, sodium_mg: 2300 };
+}
+
+export function calculateGoals(input: GoalCalculatorInput) {
+  const maintenance = tdee(input);
+  const delta = RATE_LABELS[input.rate].delta;
+  let calories =
+    input.goal_type === "lose" ? maintenance - delta : input.goal_type === "gain" ? maintenance + delta : maintenance;
+  calories = Math.max(calorieFloor(input.sex), calories);
+  if (input.calorie_override && input.calorie_override > 0) calories = input.calorie_override;
+  calories = Math.round(calories / 10) * 10;
+  return {
+    calories,
+    maintenance_calories: Math.round(maintenance / 10) * 10,
+    ...macrosFor(calories, input.weight_kg, input.goal_type)
+  };
+}
+
+export function goalsFromCalculator(input: GoalCalculatorInput): Goals {
+  const plan = calculateGoals(input);
+  return {
+    user_id: "",
+    calories: plan.calories,
+    protein_g: plan.protein_g,
+    carbs_g: plan.carbs_g,
+    fat_g: plan.fat_g,
+    fiber_g: plan.fiber_g,
+    sugar_g: plan.sugar_g,
+    sodium_mg: plan.sodium_mg,
+    goal_type: input.goal_type,
+    rate: input.rate,
+    age: input.age,
+    sex: input.sex,
+    height_cm: input.height_cm,
+    weight_kg: input.weight_kg,
+    target_weight_kg: input.target_weight_kg ?? null,
+    activity_level: input.activity_level,
+    updated_at: new Date().toISOString()
+  };
+}
+
+export function defaultGoalInput(weightKg = 70, heightCm = 170, age = 28, sex: BiologicalSex = "male"): GoalCalculatorInput {
+  return {
+    age,
+    sex,
+    height_cm: heightCm,
+    weight_kg: weightKg,
+    target_weight_kg: null,
+    activity_level: "light",
+    goal_type: "maintain",
+    rate: "steady",
+    calorie_override: null
+  };
+}
+
+export function goalRange(goals: Pick<Goals, "calories">) {
+  return {
+    low: Math.round(goals.calories * 0.9),
+    high: Math.round(goals.calories * 1.1)
+  };
+}
+
+export function dailyReview(args: {
+  calories: number;
+  exercise: number;
+  goal: number;
+  protein: number;
+  proteinGoal: number;
+  fiber: number;
+  fiberGoal: number;
+}) {
+  const remaining = args.goal - args.calories + args.exercise;
+  const lines: string[] = [];
+  if (Math.abs(remaining) <= args.goal * 0.05) {
+    lines.push("You landed right around your calorie goal.");
+  } else if (remaining > 0) {
+    lines.push(`You came in ${Math.round(remaining)} calories under your calorie goal.`);
+  } else {
+    lines.push(`You went ${Math.abs(Math.round(remaining))} calories over your calorie goal.`);
+  }
+  if (args.protein >= args.proteinGoal) {
+    lines.push("Protein target hit.");
+  } else if (args.protein >= args.proteinGoal * 0.8) {
+    lines.push(`${Math.round(args.proteinGoal - args.protein)} g more protein would close the gap.`);
+  } else {
+    lines.push("Protein is the biggest gap today.");
+  }
+  if (args.fiber < args.fiberGoal * 0.6) {
+    lines.push("Add a fruit, dal or vegetable to lift fibre.");
+  }
+  return lines;
+}
+
+export function projections(calories: number, maintenance: number) {
+  const delta = calories - maintenance;
+  const weeklyKg = (delta * 7) / 7700;
+  return {
+    weeklyKg: round(weeklyKg, 2),
+    label:
+      Math.abs(delta) < 50
+        ? "roughly maintenance"
+        : `${round(Math.abs(weeklyKg), 2)} kg ${delta < 0 ? "down" : "up"} per week`
+  };
+}

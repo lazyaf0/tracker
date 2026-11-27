@@ -1,0 +1,288 @@
+import type { Food, ParseItem } from "./types";
+import { normalizeNutrients, scaleNutrients } from "./nutrients";
+import { normalizeText, round, titleCase } from "./utils";
+
+const UNIT_ALIASES: Record<string, string> = {
+  g: "g",
+  gm: "g",
+  gms: "g",
+  gram: "g",
+  grams: "g",
+  kg: "kg",
+  kgs: "kg",
+  ml: "ml",
+  millilitre: "ml",
+  milliliter: "ml",
+  litre: "l",
+  liter: "l",
+  l: "l",
+  cup: "cup",
+  cups: "cup",
+  tbsp: "tbsp",
+  tablespoon: "tbsp",
+  tablespoons: "tbsp",
+  tsp: "tsp",
+  teaspoon: "tsp",
+  teaspoons: "tsp",
+  piece: "piece",
+  pieces: "piece",
+  pc: "piece",
+  pcs: "piece",
+  slice: "slice",
+  slices: "slice",
+  serving: "serving",
+  servings: "serving",
+  scoop: "scoop",
+  scoops: "scoop",
+  bowl: "bowl",
+  bowls: "bowl",
+  can: "can",
+  cans: "can",
+  bottle: "bottle",
+  bottles: "bottle",
+  packet: "packet",
+  packets: "packet",
+  egg: "egg",
+  eggs: "egg",
+  banana: "banana",
+  bananas: "banana",
+  apple: "apple",
+  apples: "apple",
+  roti: "roti",
+  rotis: "roti",
+  chapati: "chapati",
+  chapatis: "chapati",
+  chappati: "chapati",
+  chappatis: "chapati",
+  idli: "idli",
+  idlis: "idli",
+  dosa: "dosa",
+  dosas: "dosa"
+};
+
+const UNIT_PATTERN = Object.keys(UNIT_ALIASES)
+  .sort((a, b) => b.length - a.length)
+  .join("|");
+
+const LEADING_QUANTITY =
+  /^((?:\d+(?:[.,]\d+)?)|(?:\d+\s*\/\s*\d+)|(?:½)|(?:¼)|(?:¾))\s*(.*)$/i;
+
+function parseQuantity(token: string) {
+  if (token === "½") return 0.5;
+  if (token === "¼") return 0.25;
+  if (token === "¾") return 0.75;
+  if (token.includes("/")) {
+    const [top, bottom] = token.split("/").map((part) => Number(part.trim()));
+    return bottom ? top / bottom : 1;
+  }
+  return Number(token.replace(",", "."));
+}
+
+export type ParsedFragment = {
+  quantity: number;
+  unit: string | null;
+  name: string;
+  original: string;
+};
+
+export function parseFragment(fragment: string): ParsedFragment {
+  const original = fragment.trim();
+  const cleaned = original.replace(/^[-•*]\s*/, "").trim();
+  const match = cleaned.match(LEADING_QUANTITY);
+  if (!match) {
+    return { quantity: 1, unit: null, name: cleaned, original };
+  }
+
+  const quantity = parseQuantity(match[1]) || 1;
+  let rest = match[2].trim();
+  if (!rest) return { quantity, unit: null, name: cleaned, original };
+
+  const unitMatch = rest.match(new RegExp(`^(${UNIT_PATTERN})\\b\\s*(.*)$`, "i"));
+  if (unitMatch) {
+    const afterUnit = unitMatch[2].trim();
+    if (afterUnit) {
+      return {
+        quantity,
+        unit: UNIT_ALIASES[unitMatch[1].toLowerCase()] ?? unitMatch[1].toLowerCase(),
+        name: afterUnit,
+        original
+      };
+    }
+    // "4 eggs" means the food is eggs, not four units of nothing.
+    return { quantity, unit: null, name: rest, original };
+  }
+
+  return { quantity, unit: null, name: rest, original };
+}
+
+export function splitMealInput(text: string) {
+  return text
+    .split(/\r?\n|,|;|\+|(?:^|\s)and\s+/gi)
+    .map((part) => part.replace(/^[-•*]\s*/, "").trim())
+    .filter((part) => part.length > 1);
+}
+
+function singularUnit(unit: string) {
+  const normalized = UNIT_ALIASES[unit.toLowerCase()] ?? unit.toLowerCase();
+  return normalized;
+}
+
+export function itemFromFood(food: Food, quantity: number, unit: string | null): ParseItem | null {
+  const normalizedUnit = unit ? singularUnit(unit) : null;
+  let grams: number;
+
+  if (normalizedUnit === "g") {
+    grams = quantity;
+  } else if (normalizedUnit === "kg") {
+    grams = quantity * 1000;
+  } else if (normalizedUnit === "ml") {
+    grams = quantity;
+  } else if (normalizedUnit === "l") {
+    grams = quantity * 1000;
+  } else {
+    const resolvedUnit = normalizedUnit ?? food.default_unit;
+    const mapping = food.unit_grams ?? {};
+    const direct = mapping[resolvedUnit] ?? mapping[resolvedUnit.replace(/s$/, "")];
+    const fallback =
+      direct ??
+      (resolvedUnit === food.default_unit ? food.serving_grams : null) ??
+      food.serving_grams;
+    if (!fallback) return null;
+    grams = quantity * fallback;
+  }
+
+  if (!Number.isFinite(grams) || grams <= 0) return null;
+  const unitLabel = normalizedUnit ?? food.default_unit;
+  return {
+    name: food.name,
+    brand: food.brand,
+    quantity,
+    unit: unitLabel,
+    grams: round(grams, 1),
+    state: null,
+    per100g: food.per100g,
+    unit_grams: food.unit_grams,
+    default_unit: food.default_unit,
+    aliases: [food.name],
+    confidence: food.confidence ?? 1,
+    food_id: food.id,
+    matched: true,
+    notes: null
+  };
+}
+
+export function totalsForItems(items: ParseItem[]) {
+  const totals = items.reduce(
+    (acc, item) => {
+      const scaled = scaleNutrients(item.per100g, item.grams);
+      acc.calories += scaled.calories;
+      acc.carbs += scaled.carbs;
+      acc.protein += scaled.protein;
+      acc.fat += scaled.fat;
+      acc.fiber += scaled.fiber;
+      acc.sugar += scaled.sugar;
+      return acc;
+    },
+    { calories: 0, carbs: 0, protein: 0, fat: 0, fiber: 0, sugar: 0 }
+  );
+  return {
+    calories: Math.round(totals.calories),
+    carbs: round(totals.carbs, 1),
+    protein: round(totals.protein, 1),
+    fat: round(totals.fat, 1),
+    fiber: round(totals.fiber, 1),
+    sugar: round(totals.sugar, 1)
+  };
+}
+
+export function normalizeAiItem(raw: unknown): ParseItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const name = String(value.name ?? "").trim();
+  if (!name) return null;
+  const grams = Number(value.grams);
+  if (!Number.isFinite(grams) || grams <= 0) return null;
+  const nutrients = normalizeNutrients(
+    (value.per100g ?? value.per_100g ?? value.nutrients) as Record<string, number> | undefined
+  );
+  if (nutrients.calories <= 0) return null;
+  const quantity = Number(value.quantity);
+  const unit = String(value.unit ?? "g").trim() || "g";
+  const unitGramsRaw = value.unit_grams ?? value.unitGrams;
+  const unitGrams: Record<string, number> = {};
+  if (unitGramsRaw && typeof unitGramsRaw === "object") {
+    for (const [key, val] of Object.entries(unitGramsRaw as Record<string, unknown>)) {
+      const numeric = Number(val);
+      if (Number.isFinite(numeric) && numeric > 0) unitGrams[key.toLowerCase()] = numeric;
+    }
+  }
+  const aliases = Array.isArray(value.aliases)
+    ? value.aliases.map((alias) => String(alias)).filter(Boolean)
+    : [];
+  return {
+    name,
+    brand: value.brand ? String(value.brand) : null,
+    quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
+    unit,
+    grams: round(grams, 1),
+    state: value.state ? String(value.state) : null,
+    per100g: nutrients,
+    unit_grams: unitGrams,
+    default_unit: String(value.default_unit ?? unit),
+    aliases,
+    confidence: Math.max(0, Math.min(1, Number(value.confidence) || 0.5)),
+    food_id: typeof value.food_id === "string" ? value.food_id : null,
+    matched: Boolean(value.food_id),
+    notes: value.notes ? String(value.notes) : null
+  };
+}
+
+export function displayItemName(item: Pick<ParseItem, "name" | "quantity" | "unit">) {
+  const quantity = Number.isInteger(item.quantity) ? String(item.quantity) : String(item.quantity);
+  return `${item.name} (${quantity} ${item.unit})`;
+}
+
+export function fallbackNameFromUnknown(fragment: string) {
+  return titleCase(normalizeText(parseFragment(fragment).name));
+}
+
+export function localFallbackItem(fragment: string): ParseItem {
+  const parsed = parseFragment(fragment);
+  const name = titleCase(parsed.name || fragment);
+  const grams = parsed.unit === "g" ? parsed.quantity : 100;
+  return {
+    name,
+    quantity: parsed.unit === "g" ? parsed.quantity : 1,
+    unit: parsed.unit === "g" ? "g" : "serving",
+    grams,
+    per100g: {
+      calories: 140,
+      carbs: 16,
+      protein: 8,
+      fat: 5,
+      fiber: 2,
+      sugar: 3,
+      added_sugar: 1,
+      sugar_alcohol: 0,
+      saturated_fat: 1.5,
+      trans_fat: 0,
+      polyunsaturated_fat: 1,
+      monounsaturated_fat: 1.5,
+      cholesterol_mg: 10,
+      sodium_mg: 250,
+      calcium_mg: 40,
+      iron_mg: 1,
+      potassium_mg: 150,
+      vitamin_a_iu: 100,
+      vitamin_c_mg: 1,
+      vitamin_d_iu: 0
+    },
+    unit_grams: {},
+    default_unit: "serving",
+    aliases: [name],
+    confidence: 0.25,
+    food_id: null,
+    matched: false,
+    notes: "Rough estimate — edit the portion or ingredients before saving."
+  };
+}

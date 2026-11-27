@@ -1,0 +1,146 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --background: 80 18% 97%;
+    --foreground: 140 16% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 140 16% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 140 16% 10%;
+    --primary: 141 57% 31%;
+    --primary-foreground: 80 30% 98%;
+    --secondary: 80 14% 93%;
+    --secondary-foreground: 140 16% 16%;
+    --muted: 80 10% 92%;
+    --muted-foreground: 140 7% 43%;
+    --accent: 141 44% 90%;
+    --accent-foreground: 141 57% 24%;
+    --destructive: 3 70% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 100 12% 88%;
+    --input: 100 12% 85%;
+    --ring: 141 57% 31%;
+    --surface: 80 18% 95%;
+    --surface-2: 80 14% 91%;
+    --track: 100 12% 88%;
+    --radius: 1.1rem;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --background: 140 14% 4.5%;
+    --foreground: 90 18% 94%;
+    --card: 140 12% 7%;
+    --card-foreground: 90 18% 94%;
+    --popover: 140 12% 9%;
+    --popover-foreground: 90 18% 94%;
+    --primary: 93 65% 69%;
+    --primary-foreground: 140 35% 8%;
+    --secondary: 140 8% 12%;
+    --secondary-foreground: 90 10% 86%;
+    --muted: 140 7% 14%;
+    --muted-foreground: 100 7% 58%;
+    --accent: 141 20% 16%;
+    --accent-foreground: 93 60% 78%;
+    --destructive: 4 74% 63%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 140 7% 16%;
+    --input: 140 7% 18%;
+    --ring: 93 65% 69%;
+    --surface: 140 10% 8.5%;
+    --surface-2: 140 8% 12%;
+    --track: 140 7% 15%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    @apply bg-primary/30 text-foreground;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer utilities {
+  .safe-bottom {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .safe-top {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .card-sheen {
+    background-image: radial-gradient(circle at 100% 0%, hsl(var(--primary) / 0.07), transparent 52%);
+  }
+
+  .numeric {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .input-base {
+    @apply h-11 w-full rounded-lg border border-input bg-surface px-3.5 text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .label-base {
+    @apply mb-1.5 block text-[13px] font-medium text-muted-foreground;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-in {
+  animation: toast-in 180ms ease-out;
+}

@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { calculateGoals, goalsFromCalculator, macrosFor } from "./goals";
+
+describe("goal calculator", () => {
+  it("uses Mifflin-St Jeor and the activity multiplier", () => {
+    const plan = calculateGoals({
+      age: 28,
+      sex: "male",
+      height_cm: 170,
+      weight_kg: 70,
+      activity_level: "light",
+      goal_type: "maintain",
+      rate: "steady"
+    });
+    expect(plan.maintenance_calories).toBe(2240);
+    expect(plan.calories).toBe(2240);
+  });
+
+  it("subtracts the selected pace for a loss goal", () => {
+    const plan = calculateGoals({
+      age: 28,
+      sex: "female",
+      height_cm: 160,
+      weight_kg: 60,
+      activity_level: "moderate",
+      goal_type: "lose",
+      rate: "gentle"
+    });
+    expect(plan.calories).toBeLessThan(plan.maintenance_calories);
+  });
+
+  it("respects a manual calorie override but still builds macros", () => {
+    const plan = calculateGoals({
+      age: 30,
+      sex: "male",
+      height_cm: 175,
+      weight_kg: 75,
+      activity_level: "active",
+      goal_type: "gain",
+      rate: "driven",
+      calorie_override: 2600
+    });
+    expect(plan.calories).toBe(2600);
+    expect(plan.protein_g).toBeGreaterThan(100);
+    expect(plan.carbs_g).toBeGreaterThan(0);
+  });
+
+  it("creates a complete goals row", () => {
+    const goals = goalsFromCalculator({
+      age: 25,
+      sex: "other",
+      height_cm: 168,
+      weight_kg: 64,
+      activity_level: "light",
+      goal_type: "maintain",
+      rate: "steady"
+    });
+    expect(goals.calories).toBeGreaterThan(1200);
+    expect(goals.fiber_g).toBeGreaterThan(20);
+    expect(goals.sodium_mg).toBe(2300);
+  });
+});
+
+describe("macrosFor", () => {
+  it("keeps protein in a sensible range", () => {
+    const macros = macrosFor(2000, 70, "lose");
+    expect(macros.protein_g).toBeGreaterThanOrEqual(50);
+    expect(macros.protein_g).toBeLessThanOrEqual(220);
+    expect(macros.fat_g).toBeGreaterThan(0);
+  });
+});

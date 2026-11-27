@@ -1,0 +1,6 @@
+name = "tracker"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"
+
+# Pages Functions are bundled from ./functions automatically.
+# Add server secrets in the Cloudflare dashboard, not in this file.
