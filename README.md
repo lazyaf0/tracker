@@ -37,6 +37,9 @@ Create a Supabase project (Singapore is fine). In the SQL editor, run these in o
 
 1. `supabase/migrations/0001_init.sql`
 2. `supabase/migrations/0002_seed_foods.sql`
+3. `supabase/migrations/0003_ensure_profile.sql`
+
+`0003` repairs accounts that signed in before the profile trigger existed. It is safe to run more than once.
 
 The first account to sign in becomes `admin`. The profile row is created by a trigger. Signups are open by default; the admin can close them later in **Admin → Allow new signups**.
 

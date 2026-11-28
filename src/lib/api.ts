@@ -161,9 +161,24 @@ export async function getDashboard(date: string): Promise<DashboardData> {
 
 export async function getProfile(userId: string): Promise<Profile> {
   if (!isSupabaseConfigured) return demoGetProfile();
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).single();
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (data) return data as Profile;
+
+  // Accounts created before the signup trigger (or accounts whose trigger
+  // failed) have no profile row. 0003_ensure_profile.sql provides this
+  // security-definer repair function.
+  const { data: repaired, error: repairError } = await supabase.rpc("ensure_profile");
+  if (repaired) return repaired as Profile;
+
   if (error) throw error;
-  return data as Profile;
+  if (repairError) throw repairError;
+  throw new Error("Profile row is missing. Run supabase/migrations/0003_ensure_profile.sql.");
 }
 
 export async function updateProfile(userId: string, patch: Partial<Profile>): Promise<Profile> {

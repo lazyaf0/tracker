@@ -27,7 +27,7 @@ function FullScreenLoader() {
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { loading, session, profile, isDemo, signOut } = useAuth();
+  const { loading, session, profile, isDemo, signOut, refreshProfile } = useAuth();
   if (loading) return <FullScreenLoader />;
   if (!isDemo && !session) return <Navigate to="/login" replace />;
   if (!profile) {
@@ -35,9 +35,12 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background px-6 text-center">
         <p className="text-[15px] font-semibold">Your profile is not ready</p>
         <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
-          The sign-in worked, but the profile row could not be loaded. Check that the database migration has been applied, then sign in again.
+          The sign-in worked, but the profile row could not be loaded. Run migrations 0001–0003 in Supabase, then retry or sign in again.
         </p>
-        <Button variant="outline" onClick={() => void signOut()}>Sign out</Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => void refreshProfile()}>Retry</Button>
+          <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>
+        </div>
       </div>
     );
   }
