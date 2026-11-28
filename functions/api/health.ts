@@ -30,6 +30,7 @@ export const onRequestGet = async ({ env }: { env: Env }) => {
       service: "tracker",
       time: new Date().toISOString(),
       supabase: {
+        ok: Boolean(supabaseUrl && publishable && secret),
         url: present(supabaseUrl),
         publishableKey: present(publishable),
         secretKey: present(secret)
