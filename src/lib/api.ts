@@ -32,6 +32,7 @@ import {
   demoSaveLog,
   demoSaveWeight,
   demoSearchFoods,
+  demoUpdateFood,
   demoUpdateProfile
 } from "./demo";
 import { isSupabaseConfigured, supabase } from "./supabase";
@@ -705,6 +706,26 @@ export async function getAdminLogs(userId: string): Promise<LogEntry[]> {
     .limit(40);
   if (error) throw error;
   return (data ?? []) as LogEntry[];
+}
+
+export async function updateFood(foodId: string, patch: Partial<FoodDraft> & { is_public?: boolean; is_verified?: boolean }): Promise<Food> {
+  if (!isSupabaseConfigured) return demoUpdateFood(foodId, patch);
+  const payload: Record<string, unknown> = {};
+  if (patch.name !== undefined) payload.name = patch.name;
+  if (patch.brand !== undefined) payload.brand = patch.brand || null;
+  if (patch.barcode !== undefined) payload.barcode = patch.barcode || null;
+  if (patch.serving_name !== undefined) payload.serving_name = patch.serving_name || null;
+  if (patch.serving_grams !== undefined) payload.serving_grams = patch.serving_grams;
+  if (patch.default_unit !== undefined) payload.default_unit = patch.default_unit || "g";
+  if (patch.unit_grams !== undefined) payload.unit_grams = patch.unit_grams;
+  if (patch.per100g !== undefined) payload.per100g = normalizeNutrients(patch.per100g);
+  if (patch.source !== undefined) payload.source = patch.source;
+  if (patch.confidence !== undefined) payload.confidence = patch.confidence;
+  if (patch.is_public !== undefined) payload.is_public = patch.is_public;
+  if (patch.is_verified !== undefined) payload.is_verified = patch.is_verified;
+  const { data, error } = await supabase.from("foods").update(payload).eq("id", foodId).select("*").single();
+  if (error) throw error;
+  return { ...(data as Food), per100g: normalizeNutrients(data.per100g), unit_grams: data.unit_grams ?? {} };
 }
 
 export async function getAllFoods(): Promise<Food[]> {

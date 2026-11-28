@@ -2,7 +2,7 @@
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 const manifest = (self as unknown as { __WB_MANIFEST: Array<{ url: string }> }).__WB_MANIFEST ?? [];
-const CACHE = "tracker-shell-v1";
+const CACHE = "tracker-shell-v2";
 const OFFLINE_URLS = ["/", "/index.html", ...manifest.map((entry) => entry.url)];
 
 sw.addEventListener("install", (event) => {

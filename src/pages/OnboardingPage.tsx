@@ -224,16 +224,58 @@ export function OnboardingPage() {
                 </div>
               </div>
               <div className="mt-4 border-t border-primary/20 pt-3">
-                <label className="label-base" htmlFor="override">Want to use a different calorie number?</label>
-                <Input
-                  id="override"
-                  type="number"
-                  min={1000}
-                  max={5000}
-                  placeholder={`Suggested: ${plan.calories}`}
-                  value={input.calorie_override ?? ""}
-                  onChange={(event) => update("calorie_override", event.target.value ? Number(event.target.value) : null)}
-                />
+                <p className="text-[11px] font-medium text-foreground">Fine-tune your daily targets</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Leave a field blank to use the suggestion.</p>
+                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div>
+                    <label className="label-base" htmlFor="override-calories">Calories</label>
+                    <Input
+                      id="override-calories"
+                      type="number"
+                      min={800}
+                      max={8000}
+                      placeholder={`${plan.calories}`}
+                      value={input.calorie_override ?? ""}
+                      onChange={(event) => update("calorie_override", event.target.value ? Number(event.target.value) : null)}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-base" htmlFor="override-protein">Protein (g)</label>
+                    <Input
+                      id="override-protein"
+                      type="number"
+                      min={20}
+                      max={400}
+                      placeholder={`${plan.protein_g}`}
+                      value={input.protein_override ?? ""}
+                      onChange={(event) => update("protein_override", event.target.value ? Number(event.target.value) : null)}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-base" htmlFor="override-carbs">Carbs (g)</label>
+                    <Input
+                      id="override-carbs"
+                      type="number"
+                      min={0}
+                      max={800}
+                      placeholder={`${plan.carbs_g}`}
+                      value={input.carbs_override ?? ""}
+                      onChange={(event) => update("carbs_override", event.target.value ? Number(event.target.value) : null)}
+                    />
+                  </div>
+                  <div>
+                    <label className="label-base" htmlFor="override-fat">Fat (g)</label>
+                    <Input
+                      id="override-fat"
+                      type="number"
+                      min={0}
+                      max={300}
+                      placeholder={`${plan.fat_g}`}
+                      value={input.fat_override ?? ""}
+                      onChange={(event) => update("fat_override", event.target.value ? Number(event.target.value) : null)}
+                    />
+                  </div>
+                </div>
               </div>
             </section>
 

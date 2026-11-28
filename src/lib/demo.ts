@@ -827,6 +827,27 @@ export function demoGetAllFoods(): Food[] {
   return [...loadState().foods].sort((a, b) => Number(b.is_public) - Number(a.is_public) || a.name.localeCompare(b.name));
 }
 
+export function demoUpdateFood(foodId: string, patch: Partial<FoodDraft> & { is_public?: boolean; is_verified?: boolean }): Food {
+  const state = loadState();
+  const food = state.foods.find((row) => row.id === foodId);
+  if (!food) throw new Error("That food is no longer available.");
+  if (patch.name !== undefined) food.name = patch.name;
+  if (patch.brand !== undefined) food.brand = patch.brand || null;
+  if (patch.barcode !== undefined) food.barcode = patch.barcode || null;
+  if (patch.serving_name !== undefined) food.serving_name = patch.serving_name || null;
+  if (patch.serving_grams !== undefined) food.serving_grams = patch.serving_grams;
+  if (patch.default_unit !== undefined) food.default_unit = patch.default_unit || "g";
+  if (patch.unit_grams !== undefined) food.unit_grams = patch.unit_grams;
+  if (patch.per100g !== undefined) food.per100g = normalizeNutrients(patch.per100g);
+  if (patch.source !== undefined) food.source = patch.source;
+  if (patch.confidence !== undefined) food.confidence = patch.confidence;
+  if (patch.is_public !== undefined) food.is_public = patch.is_public;
+  if (patch.is_verified !== undefined) food.is_verified = patch.is_verified;
+  state.aliases[normalizeText(food.name)] = food.id;
+  persistState();
+  return food;
+}
+
 export function demoPublishFood(foodId: string) {
   const state = loadState();
   const food = state.foods.find((row) => row.id === foodId);

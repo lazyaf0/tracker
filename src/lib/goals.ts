@@ -11,6 +11,9 @@ export type GoalCalculatorInput = {
   goal_type: GoalType;
   rate: GoalRate;
   calorie_override?: number | null;
+  protein_override?: number | null;
+  carbs_override?: number | null;
+  fat_override?: number | null;
 };
 
 export const ACTIVITY_LABELS: Record<ActivityLevel, { label: string; hint: string; factor: number }> = {
@@ -69,10 +72,14 @@ export function calculateGoals(input: GoalCalculatorInput) {
   calories = Math.max(calorieFloor(input.sex), calories);
   if (input.calorie_override && input.calorie_override > 0) calories = input.calorie_override;
   calories = Math.round(calories / 10) * 10;
+  const macros = macrosFor(calories, input.weight_kg, input.goal_type);
   return {
     calories,
     maintenance_calories: Math.round(maintenance / 10) * 10,
-    ...macrosFor(calories, input.weight_kg, input.goal_type)
+    ...macros,
+    protein_g: input.protein_override && input.protein_override > 0 ? Math.round(input.protein_override) : macros.protein_g,
+    carbs_g: input.carbs_override != null && input.carbs_override >= 0 ? Math.round(input.carbs_override) : macros.carbs_g,
+    fat_g: input.fat_override != null && input.fat_override >= 0 ? Math.round(input.fat_override) : macros.fat_g
   };
 }
 
@@ -91,6 +98,15 @@ export function validateGoalInput(input: GoalCalculatorInput): string | null {
   }
   if (input.calorie_override != null && (!Number.isFinite(input.calorie_override) || input.calorie_override < 800 || input.calorie_override > 8000)) {
     return "Calorie target must be between 800 and 8,000 kcal.";
+  }
+  if (input.protein_override != null && (!Number.isFinite(input.protein_override) || input.protein_override < 20 || input.protein_override > 400)) {
+    return "Protein target must be between 20 and 400 g.";
+  }
+  if (input.carbs_override != null && (!Number.isFinite(input.carbs_override) || input.carbs_override < 0 || input.carbs_override > 800)) {
+    return "Carb target must be between 0 and 800 g.";
+  }
+  if (input.fat_override != null && (!Number.isFinite(input.fat_override) || input.fat_override < 0 || input.fat_override > 300)) {
+    return "Fat target must be between 0 and 300 g.";
   }
   return null;
 }
@@ -128,7 +144,10 @@ export function defaultGoalInput(weightKg = 70, heightCm = 170, age = 28, sex: B
     activity_level: "light",
     goal_type: "maintain",
     rate: "steady",
-    calorie_override: null
+    calorie_override: null,
+    protein_override: null,
+    carbs_override: null,
+    fat_override: null
   };
 }
 

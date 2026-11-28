@@ -1,18 +1,22 @@
 import {
   ArrowRight,
   Bookmark,
+  Carrot,
   Check,
   Dumbbell,
   Loader2,
   Minus,
   Plus,
   RefreshCw,
+  ScanBarcode,
+  Search,
   Sparkles,
   Trash2,
   UtensilsCrossed
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BarcodeScanner } from "@/components/barcode-scanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -21,28 +25,32 @@ import { useToast } from "@/components/ui/toast";
 import {
   addExercise,
   createManualFood,
+  getBarcodeProduct,
   getDashboard,
   getRecentEntries,
   getSavedMeals,
   logSavedMeal,
   parseMealText,
-  saveLog
+  saveLog,
+  searchFoods
 } from "@/lib/api";
-import { EMPTY_NUTRIENTS, type LogEntry, type ParseItem, type Profile } from "@/lib/types";
+import { EMPTY_NUTRIENTS, type Food, type LogEntry, type ParseItem, type Profile, type SaveLogItem } from "@/lib/types";
 import { normalizeNutrients, scaleNutrients } from "@/lib/nutrients";
 import { totalsForItems } from "@/lib/parser";
 import { formatNumber } from "@/lib/utils";
 import { addDaysKey, localDateToIso, timeLabel } from "@/lib/date";
 import { errorMessage } from "@/lib/errors";
 
-type Tab = "describe" | "manual" | "saved" | "exercise";
+type Tab = "describe" | "saved" | "foods" | "exercise" | "barcode" | "manual";
 type EditableItem = ParseItem & { gramsText: string; proteinText: string; originalName: string };
 
 const tabs: Array<{ id: Tab; label: string; icon: typeof Sparkles }> = [
   { id: "describe", label: "Describe", icon: Sparkles },
-  { id: "manual", label: "Manual", icon: UtensilsCrossed },
-  { id: "saved", label: "Saved", icon: Bookmark },
-  { id: "exercise", label: "Exercise", icon: Dumbbell }
+  { id: "saved", label: "Saved Meals", icon: Bookmark },
+  { id: "foods", label: "Saved Foods", icon: Carrot },
+  { id: "exercise", label: "Exercise", icon: Dumbbell },
+  { id: "barcode", label: "Barcode", icon: ScanBarcode },
+  { id: "manual", label: "Manual", icon: UtensilsCrossed }
 ];
 
 const suggestions = [
@@ -66,10 +74,44 @@ export function AddLogSheet({
   onSaved: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("describe");
+  const [stack, setStack] = useState<SaveLogItem[]>([]);
+  const [stackTime, setStackTime] = useState(() => new Date().toTimeString().slice(0, 5));
+  const [stackBusy, setStackBusy] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const stackCalories = useMemo(
+    () => stack.reduce((total, item) => total + scaleNutrients(item.per100g ?? EMPTY_NUTRIENTS, item.grams).calories, 0),
+    [stack]
+  );
+
+  function addToStack(item: SaveLogItem) {
+    setStack((current) => [...current, item]);
+    toast(`${item.name} added to the stack.`, "success");
+  }
+
+  async function logStack() {
+    if (!stack.length) return;
+    setStackBusy(true);
+    try {
+      const result = await saveLog({
+        raw_input: stack.map((item) => item.name).join(", "),
+        logged_at: localDateToIso(date, stackTime || "12:00"),
+        local_date: date,
+        source: "manual",
+        items: stack
+      });
+      setStack([]);
+      finish(result.queued ? "Saved offline. It will sync when you reconnect." : `${stack.length} foods added to your day.`);
+    } catch (error) {
+      toast(errorMessage(error, "Could not save the food stack."), "error");
+    } finally {
+      setStackBusy(false);
+    }
+  }
+
   function finish(message: string) {
+    setStack([]);
     toast(message, "success");
     void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     void queryClient.invalidateQueries({ queryKey: ["summaries"] });
@@ -109,9 +151,23 @@ export function AddLogSheet({
       </div>
 
       {tab === "describe" && <DescribeTab date={date} profile={profile} onSaved={finish} />}
-      {tab === "manual" && <ManualTab date={date} onSaved={finish} />}
       {tab === "saved" && <SavedTab date={date} onSaved={finish} />}
+      {tab === "foods" && <SavedFoodsTab onAdd={addToStack} />}
       {tab === "exercise" && <ExerciseTab date={date} onSaved={finish} />}
+      {tab === "barcode" && <BarcodeTab onAdd={addToStack} />}
+      {tab === "manual" && <ManualTab date={date} onSaved={finish} />}
+
+      {stack.length > 0 && (
+        <FoodStackTray
+          items={stack}
+          calories={stackCalories}
+          time={stackTime}
+          onTime={setStackTime}
+          onRemove={(index) => setStack((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+          onLog={() => void logStack()}
+          busy={stackBusy}
+        />
+      )}
     </Sheet>
   );
 }
@@ -459,6 +515,234 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function SavedFoodsTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Food | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [grams, setGrams] = useState(100);
+  const foodsQuery = useQuery({ queryKey: ["foods", search], queryFn: () => searchFoods(search, 40) });
+
+  const perUnit = selected ? selected.unit_grams?.[selected.default_unit] ?? selected.serving_grams ?? 100 : 100;
+
+  useEffect(() => {
+    if (!selected) return;
+    setQuantity(1);
+    setGrams(perUnit);
+  }, [selected?.id]);
+
+  function add() {
+    if (!selected || grams <= 0) return;
+    onAdd({
+      food_id: selected.id,
+      name: selected.name,
+      brand: selected.brand,
+      barcode: selected.barcode,
+      serving_name: selected.serving_name,
+      serving_grams: selected.serving_grams,
+      quantity: Math.max(1, quantity),
+      unit: selected.default_unit || "serving",
+      grams: Math.max(1, grams),
+      per100g: selected.per100g,
+      unit_grams: selected.unit_grams,
+      default_unit: selected.default_unit,
+      aliases: [selected.name],
+      source: selected.source,
+      confidence: selected.confidence ?? undefined
+    });
+    setSelected(null);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search saved foods, ingredients, barcodes…" className="pl-9" />
+      </div>
+
+      {selected ? (
+        <div className="rounded-xl border border-primary/25 bg-primary/[0.055] p-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold">{selected.name}</p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                {formatNumber(selected.per100g.calories)} kcal/100g · {selected.serving_name || selected.default_unit}
+              </p>
+            </div>
+            <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setSelected(null)}>Cancel</button>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="space-y-1.5">
+              <span className="label-base">Quantity</span>
+              <Input type="number" min={1} step={1} value={quantity} onChange={(event) => { const next = Number(event.target.value) || 1; setQuantity(next); setGrams(Math.max(1, Math.round(next * perUnit))); }} />
+            </label>
+            <label className="space-y-1.5">
+              <span className="label-base">Weight (g)</span>
+              <Input type="number" min={1} step={1} value={grams} onChange={(event) => setGrams(Number(event.target.value) || 0)} />
+            </label>
+          </div>
+          <div className="mt-2 flex items-center justify-between">
+            <p className="text-[10px] text-muted-foreground">
+              {formatNumber(scaleNutrients(selected.per100g, grams).calories)} kcal · {formatNumber(scaleNutrients(selected.per100g, grams).protein, 1)}g protein
+            </p>
+            <Button size="sm" onClick={add}><Plus className="size-3.5" /> Add to stack</Button>
+          </div>
+        </div>
+      ) : null}
+
+      {foodsQuery.isLoading ? (
+        <p className="py-6 text-center text-[12px] text-muted-foreground">Searching your food library…</p>
+      ) : foodsQuery.data?.length ? (
+        <div className="space-y-1.5">
+          {foodsQuery.data.map((food) => (
+            <button
+              key={food.id}
+              type="button"
+              onClick={() => setSelected(food)}
+              className="flex w-full items-center gap-3 rounded-xl border border-border bg-surface/40 p-3 text-left transition-colors hover:border-primary/25"
+            >
+              <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary"><Carrot className="size-3.5" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-medium">{food.name}</span>
+                <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                  {food.brand ? `${food.brand} · ` : ""}{formatNumber(food.per100g.calories)} kcal/100g · {food.serving_name || food.default_unit}
+                </span>
+              </span>
+              <Plus className="size-4 text-muted-foreground" />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
+          <p className="text-[12px] font-medium">No saved foods found</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Add a food from the Food items page or create it in Manual.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BarcodeTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
+  const { toast } = useToast();
+  const [code, setCode] = useState("");
+  const [product, setProduct] = useState<Awaited<ReturnType<typeof getBarcodeProduct>> | null>(null);
+  const [grams, setGrams] = useState(100);
+  const [scanning, setScanning] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function lookup(raw = code) {
+    const value = raw.trim();
+    if (!value) return;
+    setBusy(true);
+    try {
+      const found = await getBarcodeProduct(value);
+      setProduct(found);
+      setCode(found.barcode || value);
+      setGrams(found.serving_grams ?? 100);
+    } catch (error) {
+      toast(errorMessage(error, "Could not find that barcode."), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add() {
+    if (!product || grams <= 0) return;
+    onAdd({
+      food_id: product.food_id ?? null,
+      name: product.name,
+      brand: product.brand,
+      barcode: product.barcode,
+      serving_name: product.serving_name,
+      serving_grams: product.serving_grams,
+      quantity: 1,
+      unit: "serving",
+      grams: Math.max(1, grams),
+      per100g: product.per100g,
+      unit_grams: product.serving_grams ? { serving: product.serving_grams } : {},
+      default_unit: "serving",
+      aliases: [product.name],
+      source: "openfoodfacts",
+      confidence: 0.8
+    });
+    setProduct(null);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-border bg-surface/40 p-3.5 text-[11px] leading-relaxed text-muted-foreground">
+        Scan a packaged ingredient, then add it to the stack. Barcodes are for individual foods, not an entire meal.
+      </div>
+      <div className="flex gap-2">
+        <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="Barcode number" inputMode="numeric" />
+        <Button variant="outline" onClick={() => setScanning((current) => !current)}>
+          <ScanBarcode className="size-4" /> {scanning ? "Stop" : "Scan"}
+        </Button>
+        <Button onClick={() => void lookup()} disabled={busy || !code.trim()}>{busy ? <Loader2 className="size-4 animate-spin" /> : "Look up"}</Button>
+      </div>
+      {scanning && <BarcodeScanner onDetected={(value) => { setScanning(false); void lookup(value); }} />}
+
+      {product && (
+        <div className="rounded-xl border border-primary/25 bg-primary/[0.055] p-3.5">
+          <p className="text-[13px] font-semibold">{product.name}</p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">{product.brand || product.barcode} · {formatNumber(product.per100g.calories)} kcal/100g</p>
+          <div className="mt-3 flex items-end gap-2">
+            <label className="flex-1 space-y-1.5">
+              <span className="label-base">Weight (g)</span>
+              <Input type="number" min={1} value={grams} onChange={(event) => setGrams(Number(event.target.value) || 0)} />
+            </label>
+            <Button onClick={add} disabled={grams <= 0}><Plus className="size-3.5" /> Add to stack</Button>
+          </div>
+          <p className="mt-2 text-[10px] text-muted-foreground">Save it from Food items if you want it in your library.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FoodStackTray({
+  items,
+  calories,
+  time,
+  onTime,
+  onRemove,
+  onLog,
+  busy
+}: {
+  items: SaveLogItem[];
+  calories: number;
+  time: string;
+  onTime: (value: string) => void;
+  onRemove: (index: number) => void;
+  onLog: () => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="sticky bottom-0 mt-5 rounded-xl border border-primary/25 bg-card/95 p-3 shadow-lg backdrop-blur">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">Food stack · {items.length}</p>
+        <p className="text-[11px] font-semibold numeric">{formatNumber(calories)} kcal</p>
+      </div>
+      <div className="mt-2 max-h-32 space-y-1 overflow-y-auto">
+        {items.map((item, index) => (
+          <div key={`${item.name}-${index}`} className="flex items-center gap-2 text-[10px] text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">{item.name} · {formatNumber(item.grams)}g</span>
+            <button type="button" onClick={() => onRemove(index)} aria-label={`Remove ${item.name}`} className="text-muted-foreground hover:text-destructive">
+              <Trash2 className="size-3" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2.5 flex items-center gap-2">
+        <Input type="time" value={time} onChange={(event) => onTime(event.target.value)} className="h-8 w-28 text-[11px]" aria-label="Time eaten" />
+        <Button className="flex-1" size="sm" onClick={onLog} disabled={busy}>
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+          {busy ? "Logging…" : `Log ${items.length} food${items.length === 1 ? "" : "s"}`}
+        </Button>
+      </div>
     </div>
   );
 }

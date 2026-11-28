@@ -67,6 +67,17 @@ export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => v
           return;
         }
 
+        const track = stream.getVideoTracks()[0];
+        if (track) {
+          try {
+            await track.applyConstraints({
+              advanced: [{ focusMode: "continuous" } as unknown as MediaTrackConstraintSet]
+            });
+          } catch {
+            // Continuous autofocus is not exposed by every camera/browser.
+          }
+        }
+
         const video = videoRef.current;
         if (!video) {
           stopStream();
@@ -121,7 +132,7 @@ export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => v
   return (
     <div className="space-y-2.5">
       <div className="relative overflow-hidden rounded-xl border border-border bg-black">
-        <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline />
+        <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline autoPlay />
         {state !== "error" && (
           <>
             <div className="pointer-events-none absolute inset-[16%] rounded-xl border-2 border-primary/80" />

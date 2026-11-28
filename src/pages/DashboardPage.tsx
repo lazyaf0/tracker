@@ -9,10 +9,11 @@ import {
   Sparkles,
   Utensils
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { AddLogSheet } from "@/components/add-log-sheet";
+import { BurnItOff } from "@/components/burn-it-off";
 import { EntryDetailSheet } from "@/components/entry-detail-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,9 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<LogEntry | null>(null);
+  const [burnDismissed, setBurnDismissed] = useState(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   const today = profile ? todayFor(profile) : new Date().toISOString().slice(0, 10);
   const date = params.date ?? today;
   const isToday = date === today;
@@ -65,6 +69,37 @@ export function DashboardPage() {
   const exercise = dashboard?.exercise_calories ?? 0;
   const goal = goals?.calories ?? 2000;
   const remaining = goal - calories + exercise;
+  const excess = Math.max(0, Math.round(-remaining));
+  const burnKey = `tracker.burn.${date}.${excess}`;
+  const weightKg = goals?.weight_kg ?? dashboard?.weight?.weight_kg ?? 70;
+
+  useEffect(() => {
+    setBurnDismissed(window.localStorage.getItem(burnKey) === "1");
+  }, [burnKey]);
+
+  function dismissBurn() {
+    window.localStorage.setItem(burnKey, "1");
+    setBurnDismissed(true);
+  }
+
+  function onTouchStart(event: TouchEvent<HTMLDivElement>) {
+    if (event.touches.length !== 1) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select")) return;
+    touchStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  }
+
+  function onTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start || event.changedTouches.length !== 1) return;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swiped.current = true;
+    window.setTimeout(() => { swiped.current = false; }, 350);
+    go(addDaysKey(date, dx < 0 ? 1 : -1));
+  }
 
   const week = useMemo(() => {
     const result: string[] = [];
@@ -104,7 +139,18 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="pb-28">
+    <div
+      className="pb-28"
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={() => { touchStart.current = null; }}
+      onClickCapture={(event) => {
+        if (!swiped.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        swiped.current = false;
+      }}
+    >
       <header className="mb-5 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Button variant="ghost" size="icon-sm" aria-label="Previous day" onClick={() => go(addDaysKey(date, -1))}>
@@ -170,6 +216,18 @@ export function DashboardPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_310px]">
           <div className="min-w-0 space-y-4">
+            {remaining < 0 && !burnDismissed && (
+              <BurnItOff
+                excess={excess}
+                weightKg={weightKg}
+                date={date}
+                onDismiss={dismissBurn}
+                onLogged={() => {
+                  void dashboardQuery.refetch();
+                  void summaryQuery.refetch();
+                }}
+              />
+            )}
             <Card className="card-sheen overflow-hidden p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>

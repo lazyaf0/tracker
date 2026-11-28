@@ -45,6 +45,24 @@ describe("goal calculator", () => {
     expect(plan.carbs_g).toBeGreaterThan(0);
   });
 
+  it("applies editable macro targets", () => {
+    const plan = calculateGoals({
+      age: 30,
+      sex: "male",
+      height_cm: 175,
+      weight_kg: 75,
+      activity_level: "active",
+      goal_type: "maintain",
+      rate: "steady",
+      protein_override: 150,
+      carbs_override: 180,
+      fat_override: 60
+    });
+    expect(plan.protein_g).toBe(150);
+    expect(plan.carbs_g).toBe(180);
+    expect(plan.fat_g).toBe(60);
+  });
+
   it("creates a complete goals row", () => {
     const goals = goalsFromCalculator({
       age: 25,
@@ -76,6 +94,9 @@ describe("validateGoalInput", () => {
     expect(validateGoalInput({ ...base, weight_kg: 0 })).toMatch(/Weight/);
     expect(validateGoalInput({ ...base, age: 0 })).toMatch(/Age/);
     expect(validateGoalInput({ ...base, calorie_override: 500 })).toMatch(/Calorie/);
+    expect(validateGoalInput({ ...base, protein_override: 5 })).toMatch(/Protein/);
+    expect(validateGoalInput({ ...base, carbs_override: -1 })).toMatch(/Carb/);
+    expect(validateGoalInput({ ...base, fat_override: 500 })).toMatch(/Fat/);
   });
 });
 

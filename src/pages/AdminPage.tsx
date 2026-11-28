@@ -1,11 +1,12 @@
-import { Globe2, Lock, Search, Shield, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Globe2, Lock, Pencil, Search, Shield, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
@@ -17,10 +18,13 @@ import {
   getAppSettings,
   publishEntry,
   publishFood,
-  updateAppSettings
+  updateAppSettings,
+  updateFood
 } from "@/lib/api";
 import { formatDateKey, timeLabel } from "@/lib/date";
+import { normalizeNutrients } from "@/lib/nutrients";
 import { formatNumber, normalizeText } from "@/lib/utils";
+import type { Food } from "@/lib/types";
 
 type Tab = "users" | "logs" | "foods";
 
@@ -32,6 +36,7 @@ export function AdminPage() {
   const [selectedUser, setSelectedUser] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [editingFood, setEditingFood] = useState<Food | null>(null);
 
   const usersQuery = useQuery({ queryKey: ["admin-users"], queryFn: getAdminUsers, enabled: profile?.role === "admin" });
   const logsQuery = useQuery({
@@ -259,12 +264,15 @@ export function AdminPage() {
                 {food.is_public ? (
                   <Badge className="border-primary/30 text-primary">Public</Badge>
                 ) : (
-                  <>
-                    <Badge className="border-border/70 text-[9px] text-muted-foreground">{food.is_verified ? "Unpublished" : "Needs review"}</Badge>
-                    <Button size="sm" variant="outline" onClick={() => shareFood(food.id, food.name)} disabled={busy !== null}>
-                      {busy === food.id ? "Sharing…" : "Publish"}
-                    </Button>
-                  </>
+                  <Badge className="border-border/70 text-[9px] text-muted-foreground">{food.is_verified ? "Unpublished" : "Needs review"}</Badge>
+                )}
+                <Button size="icon-sm" variant="ghost" aria-label={`Edit ${food.name}`} onClick={() => setEditingFood(food)}>
+                  <Pencil className="size-3.5" />
+                </Button>
+                {!food.is_public && (
+                  <Button size="sm" variant="outline" onClick={() => shareFood(food.id, food.name)} disabled={busy !== null}>
+                    {busy === food.id ? "Sharing…" : "Publish"}
+                  </Button>
                 )}
               </div>
             ))}
@@ -272,6 +280,177 @@ export function AdminPage() {
           </div>
         </Card>
       )}
+
+      <FoodEditSheet food={editingFood} onClose={() => setEditingFood(null)} />
     </div>
+  );
+}
+
+function FoodEditSheet({ food, onClose }: { food: Food | null; onClose: () => void }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({
+    name: "",
+    brand: "",
+    barcode: "",
+    servingName: "",
+    servingGrams: "",
+    defaultUnit: "g",
+    calories: "",
+    carbs: "",
+    protein: "",
+    fat: "",
+    fiber: "",
+    sugar: "",
+    sodium: "",
+    isPublic: false,
+    isVerified: false
+  });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!food) return;
+    setForm({
+      name: food.name,
+      brand: food.brand ?? "",
+      barcode: food.barcode ?? "",
+      servingName: food.serving_name ?? "",
+      servingGrams: food.serving_grams == null ? "" : String(food.serving_grams),
+      defaultUnit: food.default_unit || "g",
+      calories: String(food.per100g.calories ?? 0),
+      carbs: String(food.per100g.carbs ?? 0),
+      protein: String(food.per100g.protein ?? 0),
+      fat: String(food.per100g.fat ?? 0),
+      fiber: String(food.per100g.fiber ?? 0),
+      sugar: String(food.per100g.sugar ?? 0),
+      sodium: String(food.per100g.sodium_mg ?? 0),
+      isPublic: food.is_public,
+      isVerified: food.is_verified
+    });
+  }, [food]);
+
+  function set(key: keyof typeof form, value: string | boolean) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function save() {
+    if (!food) return;
+    if (!form.name.trim()) {
+      toast("Give the food a name.", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const per100g = normalizeNutrients({
+        ...food.per100g,
+        calories: Number(form.calories) || 0,
+        carbs: Number(form.carbs) || 0,
+        protein: Number(form.protein) || 0,
+        fat: Number(form.fat) || 0,
+        fiber: Number(form.fiber) || 0,
+        sugar: Number(form.sugar) || 0,
+        sodium_mg: Number(form.sodium) || 0
+      });
+      await updateFood(food.id, {
+        name: form.name.trim(),
+        brand: form.brand.trim() || null,
+        barcode: form.barcode.trim() || null,
+        serving_name: form.servingName.trim() || null,
+        serving_grams: form.servingGrams ? Number(form.servingGrams) : null,
+        default_unit: form.defaultUnit.trim() || "g",
+        per100g,
+        is_public: form.isPublic,
+        is_verified: form.isVerified
+      });
+      void queryClient.invalidateQueries({ queryKey: ["admin-foods"] });
+      void queryClient.invalidateQueries({ queryKey: ["foods"] });
+      toast("Food updated.", "success");
+      onClose();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not update the food.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open={Boolean(food)}
+      onClose={onClose}
+      title="Edit food"
+      description="Changes apply to this food everywhere it is used. Ingredient logs keep their saved snapshot."
+      footer={
+        <div className="flex justify-end gap-2 pb-2">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save food"}</Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1.5 sm:col-span-2">
+            <span className="label-base">Name</span>
+            <Input value={form.name} onChange={(event) => set("name", event.target.value)} />
+          </label>
+          <label className="space-y-1.5">
+            <span className="label-base">Brand</span>
+            <Input value={form.brand} onChange={(event) => set("brand", event.target.value)} />
+          </label>
+          <label className="space-y-1.5">
+            <span className="label-base">Barcode</span>
+            <Input value={form.barcode} onChange={(event) => set("barcode", event.target.value)} />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {([
+            ["calories", "Calories /100g"],
+            ["carbs", "Carbs /100g"],
+            ["protein", "Protein /100g"],
+            ["fat", "Fat /100g"],
+            ["fiber", "Fibre /100g"],
+            ["sugar", "Sugar /100g"],
+            ["sodium", "Sodium mg"]
+          ] as const).map(([key, label]) => (
+            <label key={key} className="space-y-1.5">
+              <span className="label-base">{label}</span>
+              <Input type="number" min={0} step={key === "sodium" ? 1 : 0.1} value={form[key]} onChange={(event) => set(key, event.target.value)} />
+            </label>
+          ))}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="space-y-1.5">
+            <span className="label-base">Serving name</span>
+            <Input value={form.servingName} onChange={(event) => set("servingName", event.target.value)} />
+          </label>
+          <label className="space-y-1.5">
+            <span className="label-base">Serving grams</span>
+            <Input type="number" min={0} value={form.servingGrams} onChange={(event) => set("servingGrams", event.target.value)} />
+          </label>
+          <label className="space-y-1.5">
+            <span className="label-base">Default unit</span>
+            <Input value={form.defaultUnit} onChange={(event) => set("defaultUnit", event.target.value)} />
+          </label>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between rounded-xl border border-border p-3">
+            <div>
+              <p className="text-[12px] font-medium">Public food</p>
+              <p className="text-[10px] text-muted-foreground">Available to every user.</p>
+            </div>
+            <Switch checked={form.isPublic} onCheckedChange={(value) => { set("isPublic", value); if (value) set("isVerified", true); }} label="Public food" />
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-border p-3">
+            <div>
+              <p className="text-[12px] font-medium">Verified</p>
+              <p className="text-[10px] text-muted-foreground">Reviewed by an admin.</p>
+            </div>
+            <Switch checked={form.isVerified} onCheckedChange={(value) => set("isVerified", value)} label="Verified" />
+          </div>
+        </div>
+      </div>
+    </Sheet>
   );
 }

@@ -310,7 +310,10 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
       activity_level: goals.activity_level,
       goal_type: goals.goal_type,
       rate: goals.rate,
-      calorie_override: null
+      calorie_override: goals.calories,
+      protein_override: goals.protein_g,
+      carbs_override: goals.carbs_g,
+      fat_override: goals.fat_g
     };
   }, [goals]);
   const [input, setInput] = useState<GoalCalculatorInput>(initial);
@@ -413,16 +416,75 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
             </div>
           </div>
           <div>
-            <label className="label-base" htmlFor="settings-calories">Calorie target (leave as suggested or override)</label>
-            <div className="flex items-center gap-3">
-              <Input
-                id="settings-calories"
-                type="number"
-                value={input.calorie_override ?? plan.calories}
-                onChange={(event) => update("calorie_override", Number(event.target.value))}
-              />
-              <span className="shrink-0 text-[11px] text-muted-foreground">Suggested {plan.calories}</span>
+            <div className="flex items-center justify-between gap-3">
+              <label className="label-base">Daily targets</label>
+              <button
+                type="button"
+                className="text-[10px] font-medium text-primary hover:underline"
+                onClick={() => setInput((current) => ({
+                  ...current,
+                  calorie_override: null,
+                  protein_override: null,
+                  carbs_override: null,
+                  fat_override: null
+                }))}
+              >
+                Use suggested values
+              </button>
             </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div>
+                <label className="label-base" htmlFor="settings-calories">Calories</label>
+                <Input
+                  id="settings-calories"
+                  type="number"
+                  min={800}
+                  max={8000}
+                  placeholder={`${plan.calories}`}
+                  value={input.calorie_override ?? ""}
+                  onChange={(event) => update("calorie_override", event.target.value ? Number(event.target.value) : null)}
+                />
+              </div>
+              <div>
+                <label className="label-base" htmlFor="settings-protein">Protein (g)</label>
+                <Input
+                  id="settings-protein"
+                  type="number"
+                  min={20}
+                  max={400}
+                  placeholder={`${plan.protein_g}`}
+                  value={input.protein_override ?? ""}
+                  onChange={(event) => update("protein_override", event.target.value ? Number(event.target.value) : null)}
+                />
+              </div>
+              <div>
+                <label className="label-base" htmlFor="settings-carbs">Carbs (g)</label>
+                <Input
+                  id="settings-carbs"
+                  type="number"
+                  min={0}
+                  max={800}
+                  placeholder={`${plan.carbs_g}`}
+                  value={input.carbs_override ?? ""}
+                  onChange={(event) => update("carbs_override", event.target.value ? Number(event.target.value) : null)}
+                />
+              </div>
+              <div>
+                <label className="label-base" htmlFor="settings-fat">Fat (g)</label>
+                <Input
+                  id="settings-fat"
+                  type="number"
+                  min={0}
+                  max={300}
+                  placeholder={`${plan.fat_g}`}
+                  value={input.fat_override ?? ""}
+                  onChange={(event) => update("fat_override", event.target.value ? Number(event.target.value) : null)}
+                />
+              </div>
+            </div>
+            <p className="mt-1.5 text-[10px] text-muted-foreground">
+              Clear a field to use the suggested value. Editing calories does not automatically recalculate macros.
+            </p>
           </div>
           <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/[0.06] px-3 py-2 text-[11px]">
             <span className="text-muted-foreground">New target</span>
