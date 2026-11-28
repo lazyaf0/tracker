@@ -196,7 +196,7 @@ export async function updateProfile(userId: string, patch: Partial<Profile>): Pr
   };
   const payload = Object.fromEntries(Object.entries(allowed).filter(([, value]) => value !== undefined));
   const { data, error } = await supabase.from("profiles").update(payload).eq("id", userId).select("*").single();
-  if (error) throw error;
+  if (error) throw new Error(error.message);
   return data as Profile;
 }
 
@@ -227,8 +227,12 @@ export async function saveGoals(userId: string, goals: Goals): Promise<Goals> {
     target_weight_kg: goals.target_weight_kg,
     activity_level: goals.activity_level
   };
-  const { data, error } = await supabase.from("goals").upsert(payload).select("*").single();
-  if (error) throw error;
+  const { data, error } = await supabase
+    .from("goals")
+    .upsert(payload, { onConflict: "user_id" })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
   return data as Goals;
 }
 

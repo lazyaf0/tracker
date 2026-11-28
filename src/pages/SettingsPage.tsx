@@ -28,7 +28,8 @@ import {
   savePushSubscription
 } from "@/lib/api";
 import { TIMEZONES } from "@/lib/date";
-import { ACTIVITY_LABELS, GOAL_LABELS, RATE_LABELS, calculateGoals, defaultGoalInput, goalsFromCalculator, type GoalCalculatorInput } from "@/lib/goals";
+import { ACTIVITY_LABELS, GOAL_LABELS, RATE_LABELS, calculateGoals, defaultGoalInput, goalsFromCalculator, validateGoalInput, type GoalCalculatorInput } from "@/lib/goals";
+import { errorMessage } from "@/lib/errors";
 import { downloadJson, formatNumber } from "@/lib/utils";
 import { VAPID_PUBLIC_KEY } from "@/lib/supabase";
 import type { ActivityLevel, BiologicalSex, GoalRate, GoalType, Profile, ThemePreference, UnitSystem } from "@/lib/types";
@@ -47,7 +48,7 @@ export function SettingsPage() {
       await patchProfile(patch);
       toast("Settings saved.", "success");
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not save settings.", "error");
+      toast(errorMessage(error, "Could not save settings."), "error");
     }
   }
 
@@ -308,6 +309,11 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const invalid = validateGoalInput(input);
+    if (invalid) {
+      toast(invalid, "error");
+      return;
+    }
     setBusy(true);
     try {
       const next = goalsFromCalculator(input);
@@ -316,7 +322,7 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
       setOpen(false);
       toast("Daily targets updated.", "success");
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not update targets.", "error");
+      toast(errorMessage(error, "Could not update targets."), "error");
     } finally {
       setBusy(false);
     }

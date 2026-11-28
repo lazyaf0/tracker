@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateGoals, goalsFromCalculator, macrosFor } from "./goals";
+import { calculateGoals, goalsFromCalculator, macrosFor, validateGoalInput } from "./goals";
 
 describe("goal calculator", () => {
   it("uses Mifflin-St Jeor and the activity multiplier", () => {
@@ -58,6 +58,24 @@ describe("goal calculator", () => {
     expect(goals.calories).toBeGreaterThan(1200);
     expect(goals.fiber_g).toBeGreaterThan(20);
     expect(goals.sodium_mg).toBe(2300);
+  });
+});
+
+describe("validateGoalInput", () => {
+  it("rejects empty numeric fields and out-of-range stats", () => {
+    const base = {
+      age: 28,
+      sex: "male" as const,
+      height_cm: 170,
+      weight_kg: 70,
+      activity_level: "light" as const,
+      goal_type: "maintain" as const,
+      rate: "steady" as const
+    };
+    expect(validateGoalInput(base)).toBeNull();
+    expect(validateGoalInput({ ...base, weight_kg: 0 })).toMatch(/Weight/);
+    expect(validateGoalInput({ ...base, age: 0 })).toMatch(/Age/);
+    expect(validateGoalInput({ ...base, calorie_override: 500 })).toMatch(/Calorie/);
   });
 });
 

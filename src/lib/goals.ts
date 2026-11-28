@@ -76,6 +76,25 @@ export function calculateGoals(input: GoalCalculatorInput) {
   };
 }
 
+export function validateGoalInput(input: GoalCalculatorInput): string | null {
+  if (!Number.isFinite(input.age) || input.age < 13 || input.age > 100) {
+    return "Age must be between 13 and 100.";
+  }
+  if (!Number.isFinite(input.height_cm) || input.height_cm < 80 || input.height_cm > 260) {
+    return "Height must be between 80 and 260 cm.";
+  }
+  if (!Number.isFinite(input.weight_kg) || input.weight_kg < 25 || input.weight_kg > 400) {
+    return "Weight must be between 25 and 400 kg.";
+  }
+  if (input.target_weight_kg != null && (!Number.isFinite(input.target_weight_kg) || input.target_weight_kg < 25 || input.target_weight_kg > 400)) {
+    return "Target weight must be between 25 and 400 kg.";
+  }
+  if (input.calorie_override != null && (!Number.isFinite(input.calorie_override) || input.calorie_override < 800 || input.calorie_override > 8000)) {
+    return "Calorie target must be between 800 and 8,000 kcal.";
+  }
+  return null;
+}
+
 export function goalsFromCalculator(input: GoalCalculatorInput): Goals {
   const plan = calculateGoals(input);
   return {
