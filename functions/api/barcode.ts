@@ -1,8 +1,31 @@
 type Env = {
-  SUPABASE_URL: string;
-  SUPABASE_PUBLISHABLE_KEY: string;
-  SUPABASE_SECRET_KEY: string;
+  SUPABASE_URL?: string;
+  VITE_SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
 };
+
+function supabaseUrl(env: Env) {
+  return env.SUPABASE_URL || env.VITE_SUPABASE_URL || "";
+}
+
+function publishableKey(env: Env) {
+  return (
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    env.VITE_SUPABASE_ANON_KEY ||
+    ""
+  );
+}
+
+function secretKey(env: Env) {
+  return env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "";
+}
 
 type OffProduct = {
   product_name?: string;
@@ -53,9 +76,10 @@ function per100gFromOff(nutriments: Record<string, number | string | undefined>)
 }
 
 function restHeaders(env: Env) {
+  const key = secretKey(env);
   return {
-    apikey: env.SUPABASE_SECRET_KEY,
-    authorization: `Bearer ${env.SUPABASE_SECRET_KEY}`,
+    apikey: key,
+    authorization: `Bearer ${key}`,
     "content-type": "application/json"
   };
 }
@@ -63,8 +87,8 @@ function restHeaders(env: Env) {
 async function getUser(request: Request, env: Env) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  const response = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}` }
+  const response = await fetch(`${supabaseUrl(env)}/auth/v1/user`, {
+    headers: { apikey: publishableKey(env), authorization: `Bearer ${token}` }
   });
   if (!response.ok) return null;
   return (await response.json()) as { id: string };
@@ -73,6 +97,15 @@ async function getUser(request: Request, env: Env) {
 export const onRequestGet = async (context: { request: Request; env: Env }) => {
   const { request, env } = context;
   try {
+    if (!supabaseUrl(env) || !publishableKey(env) || !secretKey(env)) {
+      return json(
+        {
+          error: "The server is missing Supabase configuration. Add the Cloudflare Pages variables and redeploy.",
+          code: "server_not_configured"
+        },
+        503
+      );
+    }
     const user = await getUser(request, env);
     if (!user) return json({ error: "Please sign in again." }, 401);
 
@@ -80,7 +113,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
     if (!code || !/^\d{6,14}$/.test(code)) return json({ error: "Enter a valid barcode number." }, 400);
 
     const cachedResponse = await fetch(
-      `${env.SUPABASE_URL}/rest/v1/foods?barcode=eq.${encodeURIComponent(code)}&or=(is_public.eq.true,owner_id.eq.${user.id})&select=*&limit=1`,
+      `${supabaseUrl(env)}/rest/v1/foods?barcode=eq.${encodeURIComponent(code)}&or=(is_public.eq.true,owner_id.eq.${user.id})&select=*&limit=1`,
       { headers: restHeaders(env) }
     );
     if (cachedResponse.ok) {
@@ -141,7 +174,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
       image_url: product.image_url || null
     };
 
-    await fetch(`${env.SUPABASE_URL}/rest/v1/foods`, {
+    await fetch(`${supabaseUrl(env)}/rest/v1/foods`, {
       method: "POST",
       headers: { ...restHeaders(env), prefer: "return=minimal" },
       body: JSON.stringify({

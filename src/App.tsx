@@ -6,6 +6,7 @@ import { useAuth } from "@/auth";
 import { AdminPage } from "@/pages/AdminPage";
 import { CalendarPage } from "@/pages/CalendarPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { FoodsPage } from "@/pages/FoodsPage";
 import { FriendsPage } from "@/pages/FriendsPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
@@ -69,6 +70,7 @@ export function App() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/progress" element={<ProgressPage />} />
         <Route path="/saved" element={<SavedPage />} />
+        <Route path="/foods" element={<FoodsPage />} />
         <Route path="/friends" element={<FriendsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/admin" element={<AdminPage />} />

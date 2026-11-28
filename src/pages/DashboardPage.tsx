@@ -1,5 +1,4 @@
 import {
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Droplets,
@@ -23,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/auth";
 import { addWater, getDailySummaries, getDashboard, getGoals, todayFor } from "@/lib/api";
-import { addDaysKey, formatDateKey, relativeDateLabel, timeLabel, weekdayShort, dayNumber } from "@/lib/date";
+import { addDaysKey, formatDateKey, timeLabel, weekdayShort, dayNumber } from "@/lib/date";
 import { dailyReview } from "@/lib/goals";
 import { formatNumber, formatSigned, percent } from "@/lib/utils";
 import type { LogEntry } from "@/lib/types";
@@ -107,30 +106,24 @@ export function DashboardPage() {
   return (
     <div className="pb-28">
       <header className="mb-5 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <Button variant="ghost" size="icon-sm" aria-label="Previous day" onClick={() => go(addDaysKey(date, -1))}>
             <ChevronLeft className="size-4" />
           </Button>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.17em] text-muted-foreground">{relativeDateLabel(date, today)}</p>
-            <h1 className="mt-0.5 text-[22px] font-semibold leading-none tracking-[-0.035em]">
-              {isToday ? "Today" : formatDateKey(date, "EEEE, d MMM")}
+          <div className="min-w-0">
+            <h1 className="truncate text-[22px] font-semibold leading-none tracking-[-0.035em]">
+              {formatDateKey(date, "EEEE, d MMM")}
             </h1>
           </div>
           <Button variant="ghost" size="icon-sm" aria-label="Next day" onClick={() => go(addDaysKey(date, 1))}>
             <ChevronRight className="size-4" />
           </Button>
         </div>
-        <div className="flex items-center gap-1.5">
-          {!isToday && (
-            <Button variant="outline" size="sm" onClick={() => go(today)}>
-              Today
-            </Button>
-          )}
-          <Button variant="ghost" size="icon-sm" aria-label="Open calendar" onClick={() => navigate("/calendar")}>
-            <CalendarDays className="size-[18px]" />
+        {!isToday && (
+          <Button variant="outline" size="sm" onClick={() => go(today)}>
+            Today
           </Button>
-        </div>
+        )}
       </header>
 
       <div className="mb-5 flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar" aria-label="Week">

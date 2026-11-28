@@ -1,5 +1,5 @@
-# Server-only values for `wrangler pages dev` and Cloudflare Pages Functions.
-# Never prefix these with VITE_ and never commit a filled copy.
+# Server-only values for Cloudflare Pages Functions.
+# Enter these in the Cloudflare dashboard. Never prefix them with VITE_ and never commit a filled copy.
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxxxxxxxxxxxxxxxxxxxx
 SUPABASE_SECRET_KEY=sb_secret_xxxxxxxxxxxxxxxxxxxxx

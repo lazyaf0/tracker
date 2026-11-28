@@ -2,6 +2,7 @@ import {
   BarChart3,
   Bookmark,
   CalendarDays,
+  Carrot,
   ChevronRight,
   LayoutDashboard,
   Menu,
@@ -25,6 +26,7 @@ const nav = [
   { to: "/calendar", label: "Calendar", icon: CalendarDays },
   { to: "/progress", label: "Progress", icon: BarChart3 },
   { to: "/saved", label: "Saved meals", icon: Bookmark },
+  { to: "/foods", label: "Food items", icon: Carrot },
   { to: "/friends", label: "Friends", icon: Users }
 ];
 
@@ -32,6 +34,7 @@ const pageTitles: Record<string, string> = {
   "/calendar": "Calendar",
   "/progress": "Progress",
   "/saved": "Saved meals",
+  "/foods": "Food items",
   "/friends": "Friends",
   "/settings": "Settings",
   "/admin": "Admin"

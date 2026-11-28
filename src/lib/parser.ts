@@ -64,6 +64,105 @@ const UNIT_PATTERN = Object.keys(UNIT_ALIASES)
   .sort((a, b) => b.length - a.length)
   .join("|");
 
+const FOOD_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "some",
+  "of",
+  "with",
+  "and",
+  "plus",
+  "my",
+  "today",
+  "for",
+  "breakfast",
+  "lunch",
+  "dinner",
+  "snack",
+  "whole",
+  "boiled",
+  "cooked",
+  "raw",
+  "fresh",
+  "plain",
+  "fried",
+  "grilled",
+  "steamed",
+  "baked",
+  "scrambled",
+  "organic",
+  "large",
+  "medium",
+  "small"
+]);
+
+const UNIT_GRAMS: Record<string, number> = {
+  g: 1,
+  kg: 1000,
+  ml: 1,
+  l: 1000,
+  cup: 240,
+  tbsp: 15,
+  tsp: 5,
+  piece: 100,
+  slice: 30,
+  serving: 100,
+  scoop: 30,
+  bowl: 250,
+  can: 330,
+  bottle: 500,
+  packet: 100,
+  egg: 50,
+  banana: 118,
+  apple: 182,
+  roti: 60,
+  chapati: 60,
+  idli: 40,
+  dosa: 80
+};
+
+function singularizeWord(word: string) {
+  if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (word.endsWith("oes")) return word.slice(0, -2);
+  if (/(ses|xes|zes|ches|shes)$/.test(word)) return word.slice(0, -2);
+  if (word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+}
+
+export function foodQueryVariants(query: string) {
+  const normalized = normalizeText(query);
+  const withoutStates = normalized
+    .split(" ")
+    .filter((word) => word && !FOOD_STOP_WORDS.has(word))
+    .join(" ");
+  const singular = withoutStates
+    .split(" ")
+    .map((word, index, words) => (index === words.length - 1 ? singularizeWord(word) : word))
+    .join(" ");
+  return Array.from(new Set([normalized, withoutStates, singular].filter(Boolean)));
+}
+
+function splitByQuantities(part: string) {
+  const tokens = part.split(/\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let current: string[] = [];
+
+  for (const token of tokens) {
+    const startsItem = /^\d+(?:[.,/]\d+)?(?:g|gm|gms|kg|ml|l|cup|cups|tbsp|tsp|piece|pieces|slice|slices|egg|eggs|roti|rotis|chapati|chapatis)?$/i.test(token);
+    const previous = current[current.length - 1]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
+    const connector = ["with", "and", "of", "plus", "contains", "around", "about", "at"].includes(previous);
+    if (startsItem && current.length && !connector) {
+      chunks.push(current.join(" "));
+      current = [token];
+    } else {
+      current.push(token);
+    }
+  }
+  if (current.length) chunks.push(current.join(" "));
+  return chunks;
+}
+
 const LEADING_QUANTITY =
   /^((?:\d+(?:[.,]\d+)?)|(?:\d+\s*\/\s*\d+)|(?:½)|(?:¼)|(?:¾))\s*(.*)$/i;
 
@@ -119,6 +218,8 @@ export function splitMealInput(text: string) {
   return text
     .split(/\r?\n|,|;|\+|(?:^|\s)and\s+/gi)
     .map((part) => part.replace(/^[-•*]\s*/, "").trim())
+    .flatMap((part) => splitByQuantities(part))
+    .map((part) => part.trim())
     .filter((part) => part.length > 1);
 }
 
@@ -246,14 +347,39 @@ export function fallbackNameFromUnknown(fragment: string) {
   return titleCase(normalizeText(parseFragment(fragment).name));
 }
 
+function fallbackUnitForName(name: string) {
+  const normalized = normalizeText(name);
+  if (/\begg whites?\b/.test(normalized)) return "egg";
+  if (/\beggs?\b/.test(normalized)) return "egg";
+  if (/\b(chapatis?|chappatis?|rotis?|parathas?|idlis?|dosas?)\b/.test(normalized)) return "piece";
+  if (/\b(slices?|pieces?)\b/.test(normalized)) return "piece";
+  return "serving";
+}
+
+function fallbackGramsPerUnit(unit: string, name: string) {
+  if (unit === "kg" || unit === "l") return 1000;
+  if (unit === "g" || unit === "ml") return 1;
+  if (unit === "egg" && /\bwhites?\b/.test(normalizeText(name))) return 33;
+  if (unit === "piece") {
+    const normalized = normalizeText(name);
+    if (/chapati|chappati|roti|paratha|phulka/.test(normalized)) return 60;
+    if (/idli|idly/.test(normalized)) return 40;
+    if (/dosa|dosai/.test(normalized)) return 80;
+    if (/slice/.test(normalized)) return 30;
+  }
+  return UNIT_GRAMS[unit] ?? 100;
+}
+
 export function localFallbackItem(fragment: string): ParseItem {
   const parsed = parseFragment(fragment);
   const name = titleCase(parsed.name || fragment);
-  const grams = parsed.unit === "g" ? parsed.quantity : 100;
+  const unit = parsed.unit ?? fallbackUnitForName(name);
+  const gramsPerUnit = fallbackGramsPerUnit(unit, name);
+  const grams = round(parsed.quantity * gramsPerUnit, 1);
   return {
     name,
-    quantity: parsed.unit === "g" ? parsed.quantity : 1,
-    unit: parsed.unit === "g" ? "g" : "serving",
+    quantity: parsed.quantity,
+    unit,
     grams,
     per100g: {
       calories: 140,
@@ -277,9 +403,9 @@ export function localFallbackItem(fragment: string): ParseItem {
       vitamin_c_mg: 1,
       vitamin_d_iu: 0
     },
-    unit_grams: {},
-    default_unit: "serving",
-    aliases: [name],
+    unit_grams: { [unit]: gramsPerUnit },
+    default_unit: unit,
+    aliases: [name, parsed.name].filter(Boolean),
     confidence: 0.25,
     food_id: null,
     matched: false,

@@ -10,7 +10,6 @@
     "check:secrets": "bash scripts/check-dist-secrets.sh",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
-    "preview:functions": "npx wrangler pages dev dist --compatibility-date=2026-01-01",
     "test": "vitest run",
     "test:watch": "vitest"
   },

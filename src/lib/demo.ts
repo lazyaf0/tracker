@@ -21,10 +21,12 @@ import type {
 import { EMPTY_NUTRIENTS, type Nutrients } from "./types";
 import { normalizeNutrients, scaleNutrients, sumNutrients } from "./nutrients";
 import { addDaysKey, trackerDateKey } from "./date";
-import { itemFromFood, localFallbackItem, parseFragment, splitMealInput } from "./parser";
+import { foodQueryVariants, itemFromFood, localFallbackItem, parseFragment, splitMealInput } from "./parser";
 import { formatNumber, normalizeText, round, titleCase } from "./utils";
 
-const KEY = "tracker.demo.v2";
+const KEY = "tracker.demo.v3";
+
+type SeedFood = Food & { aliases: string[] };
 
 type DemoState = {
   profile: Profile;
@@ -51,14 +53,15 @@ function makeFood(
   defaultUnit: string,
   unitGrams: Record<string, number>,
   per100g: Partial<Nutrients>,
-  _aliases: string[]
-): Food {
+  aliases: string[]
+): SeedFood {
   return {
     id,
     owner_id: null,
     name,
     brand: null,
     barcode: null,
+    aliases,
     serving_name: servingName,
     serving_grams: servingGrams,
     default_unit: defaultUnit,
@@ -72,13 +75,14 @@ function makeFood(
   };
 }
 
-function seedFoods(): Food[] {
-  return [
-    makeFood("df-egg", "Eggs, whole, cooked", "egg", 50, "egg", { egg: 50, piece: 50 }, { calories: 155, carbs: 1.1, protein: 13, fat: 11, sugar: 1.1, saturated_fat: 3.3, cholesterol_mg: 373, sodium_mg: 124 }, ["egg", "eggs", "boiled egg", "boiled eggs"]),
-    makeFood("df-chapati", "Chapati, whole wheat", "piece", 60, "piece", { piece: 60, roti: 60 }, { calories: 297, carbs: 46, protein: 9, fat: 9, fiber: 6, sugar: 2, sodium_mg: 400 }, ["chapati", "chappati", "roti", "phulka"]),
+function seedFoods(): SeedFood[] {
+  const foods: SeedFood[] = [
+    makeFood("df-egg", "Eggs, whole, cooked", "egg", 50, "egg", { egg: 50, piece: 50 }, { calories: 144, carbs: 1, protein: 12, fat: 9, sugar: 1, saturated_fat: 3.1, cholesterol_mg: 373, sodium_mg: 124 }, ["egg", "eggs", "whole egg", "whole eggs", "boiled egg", "boiled eggs"]),
+    makeFood("df-egg-white", "Egg whites, cooked", "egg white", 33, "egg", { egg: 33, piece: 33, serving: 33 }, { calories: 52, carbs: 0.7, protein: 10.9, fat: 0.2, sugar: 0.7, sodium_mg: 166 }, ["egg white", "egg whites", "white", "whites", "boiled egg white", "boiled egg whites"]),
+    makeFood("df-chapati", "Chapati, whole wheat", "piece", 60, "piece", { piece: 60, roti: 60 }, { calories: 200, carbs: 34, protein: 10, fat: 5.9, fiber: 6, sugar: 2, sodium_mg: 400 }, ["chapati", "chapatis", "chappati", "chappatis", "roti", "rotis", "phulka"]),
     makeFood("df-paneer", "Paneer, full fat", "100 g", 100, "g", {}, { calories: 265, carbs: 3.4, protein: 18, fat: 20, sugar: 3.4, saturated_fat: 12, sodium_mg: 22 }, ["paneer"]),
     makeFood("df-paneer-hp", "Paneer, high protein", "100 g", 100, "g", {}, { calories: 180, carbs: 5, protein: 25, fat: 7, sugar: 3, saturated_fat: 4, sodium_mg: 30 }, ["high protein paneer", "low fat paneer"]),
-    makeFood("df-whey", "Whey protein powder", "scoop", 30, "scoop", { scoop: 30, serving: 30 }, { calories: 400, carbs: 10, protein: 80, fat: 5, sugar: 4, sodium_mg: 300 }, ["whey", "protein powder", "protein shake"]),
+    makeFood("df-whey", "Whey protein powder", "scoop", 30, "scoop", { scoop: 30, serving: 30 }, { calories: 500, carbs: 10, protein: 80, fat: 5, sugar: 4, sodium_mg: 300 }, ["whey", "protein powder", "protein shake"]),
     makeFood("df-atta", "Whole wheat flour", "100 g", 100, "g", {}, { calories: 340, carbs: 72, protein: 12, fat: 2, fiber: 12, sugar: 1, sodium_mg: 2 }, ["atta", "wheat flour"]),
     makeFood("df-rice", "Rice, cooked white", "100 g", 100, "g", {}, { calories: 130, carbs: 28, protein: 2.7, fat: 0.3, fiber: 0.4, sugar: 0.1, sodium_mg: 1 }, ["rice", "chawal"]),
     makeFood("df-dal", "Toor dal, cooked", "100 g", 100, "g", {}, { calories: 116, carbs: 20, protein: 7, fat: 0.4, fiber: 5, sugar: 1, sodium_mg: 5 }, ["dal", "daal", "toor dal"]),
@@ -100,6 +104,9 @@ function seedFoods(): Food[] {
     makeFood("df-soya", "Soya chunks, dry", "100 g", 100, "g", {}, { calories: 336, carbs: 30, protein: 52, fat: 0.5, fiber: 13, sugar: 5, sodium_mg: 20 }, ["soya chunks", "soya"]),
     makeFood("df-tofu", "Tofu, firm", "100 g", 100, "g", {}, { calories: 144, carbs: 2.8, protein: 17.3, fat: 8.7, fiber: 2.3, sugar: 0.6, sodium_mg: 14 }, ["tofu"])
   ];
+  const whey = foods.find((food) => food.id === "df-whey");
+  if (whey) whey.barcode = "8900000000012";
+  return foods;
 }
 
 function makeItem(
@@ -205,10 +212,12 @@ function seedState(): DemoState {
   const aliases: Record<string, string> = {};
   for (const food of foods) {
     aliases[normalizeText(food.name)] = food.id;
+    for (const alias of food.aliases) aliases[normalizeText(alias)] = food.id;
   }
   const extras: [string, string][] = [
-    ["egg", "df-egg"], ["eggs", "df-egg"], ["boiled egg", "df-egg"], ["boiled eggs", "df-egg"],
-    ["chapati", "df-chapati"], ["chappati", "df-chapati"], ["roti", "df-chapati"],
+    ["egg", "df-egg"], ["eggs", "df-egg"], ["whole egg", "df-egg"], ["whole eggs", "df-egg"], ["boiled egg", "df-egg"], ["boiled eggs", "df-egg"],
+    ["egg white", "df-egg-white"], ["egg whites", "df-egg-white"], ["whites", "df-egg-white"],
+    ["chapati", "df-chapati"], ["chapatis", "df-chapati"], ["chappati", "df-chapati"], ["chappatis", "df-chapati"], ["roti", "df-chapati"],
     ["paneer", "df-paneer"], ["high protein paneer", "df-paneer-hp"],
     ["whey", "df-whey"], ["protein powder", "df-whey"], ["protein shake", "df-whey"],
     ["atta", "df-atta"], ["wheat flour", "df-atta"], ["rice", "df-rice"], ["dal", "df-dal"],
@@ -313,20 +322,32 @@ function persistState() {
 
 function matchFood(query: string) {
   const state = loadState();
-  const normalized = normalizeText(query);
-  const exactId = state.aliases[normalized];
-  if (exactId) return state.foods.find((food) => food.id === exactId) ?? null;
-  const direct = state.foods.find((food) => normalizeText(food.name) === normalized);
-  if (direct) return direct;
-  const contains = state.foods.find(
-    (food) =>
-      normalizeText(food.name).includes(normalized) ||
-      normalized.includes(normalizeText(food.name)) ||
-      Object.keys(state.aliases).some(
-        (alias) => alias.includes(normalized) && state.aliases[alias] === food.id
-      )
-  );
-  return contains ?? null;
+  const variants = foodQueryVariants(query);
+
+  for (const variant of variants) {
+    const exactId = state.aliases[variant];
+    if (exactId) return state.foods.find((food) => food.id === exactId) ?? null;
+    const direct = state.foods.find((food) => normalizeText(food.name) === variant);
+    if (direct) return direct;
+  }
+
+  let best: { food: Food; score: number } | null = null;
+  for (const food of state.foods) {
+    const names = [
+      normalizeText(food.name),
+      ...Object.keys(state.aliases).filter((alias) => state.aliases[alias] === food.id)
+    ];
+    for (const variant of variants) {
+      for (const name of names) {
+        let score = 0;
+        if (name === variant) score = 100;
+        else if (name.startsWith(variant) || variant.startsWith(name)) score = 70;
+        else if (name.includes(variant) || variant.includes(name)) score = 40;
+        if (score > (best?.score ?? 0)) best = { food, score };
+      }
+    }
+  }
+  return best && best.score >= 40 ? best.food : null;
 }
 
 function demoNowKey() {
@@ -669,7 +690,7 @@ export function demoSearchFoods(query: string, limit = 12): Food[] {
   const state = loadState();
   const normalized = normalizeText(query);
   return state.foods
-    .filter((food) => !normalized || normalizeText(food.name).includes(normalized) || Object.entries(state.aliases).some(([alias, id]) => id === food.id && alias.includes(normalized)))
+    .filter((food) => !normalized || normalizeText(food.name).includes(normalized) || food.barcode === query.trim() || Object.entries(state.aliases).some(([alias, id]) => id === food.id && alias.includes(normalized)))
     .sort((a, b) => Number(b.is_verified) - Number(a.is_verified))
     .slice(0, limit);
 }
@@ -701,7 +722,7 @@ export function demoCreateFood(draft: FoodDraft): Food {
 }
 
 export function demoBarcodeLookup(code: string): BarcodeProduct {
-  const product = demoSearchFoods(code, 1)[0];
+  const product = loadState().foods.find((food) => food.barcode === code.trim()) ?? demoSearchFoods(code, 1)[0];
   if (product) {
     return {
       barcode: code,

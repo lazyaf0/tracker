@@ -7,9 +7,9 @@ A small, private calorie and macro tracker. Describe a meal in plain language an
 ## What works
 
 - Natural-language meal logging with Gemini Flash-Lite, then Groq fallback.
-- Ingredient memory: known foods and aliases are resolved locally before AI is called.
+- Ingredient memory: known foods and aliases are resolved from your food library before AI is called.
 - Saved meals/combos that expand into one entry with separate ingredient macros.
-- Manual foods, barcode lookup through Open Food Facts, and label values entered by hand.
+- A searchable food-items library for individual ingredients, with manual foods and Open Food Facts barcode lookup.
 - Calories, carbs, protein, fat, fibre, sugar, sodium and the full nutrient detail table.
 - Water, weight, exercise, goal calculator, streaks/leaderboard, calendar and 30-day progress.
 - Custom day start (default 6:00 AM), timezone, light/dark/system theme.
@@ -27,14 +27,9 @@ A small, private calorie and macro tracker. Describe a meal in plain language an
 - Resend for email OTP
 - GitHub Actions for the 8:00 PM reminder and optional backups
 
-## Preview without any services
+## Before you deploy
 
-```bash
-npm install
-npm run dev
-```
-
-With no Supabase environment variables the app runs in **demo mode** using local browser storage and seeded Indian foods. No sign-in or API keys are needed. This is the quickest way to review the UI.
+This repo is built for Cloudflare Pages. The production build runs in Cloudflare; you do not need to run the app on your server or laptop. Push to GitHub, let Pages build `dist/`, and use the steps below once for Supabase, Resend and the environment variables.
 
 ## 1. Database
 
@@ -73,7 +68,7 @@ In Supabase → Authentication → Email Templates → Magic Link, use a six-dig
 <p>This code expires in 10 minutes.</p>
 ```
 
-Set OTP length to 6 and expiry to 600 seconds. Set Site URL to `https://tracker.lazyaf.party` and add `http://localhost:5173` as a redirect URL for local testing.
+Set OTP length to 6 and expiry to 600 seconds. Set Site URL to `https://tracker.lazyaf.party`. Add only production redirect URLs unless you separately run another environment.
 
 Supabase does not always expose a “send test email” button. Test by signing in with a real email and checking the inbox. If the email does not arrive, check Resend → Emails for a delivery log, then re-check SMTP values.
 
@@ -86,6 +81,18 @@ Create a Gemini API key and put it in Cloudflare as `GEMINI_API_KEY`. The defaul
 Create a Groq key for `GROQ_API_KEY`. Default model: `openai/gpt-oss-20b`. The API tries Gemini first and Groq only if Gemini fails or is rate-limited. Successful parses are cached for 30 days, and the client resolves known foods before calling either provider.
 
 `AI_DAILY_LIMIT_PER_USER` defaults to 30 requests/day per user. Cached results do not count.
+
+### Check the AI wiring after deploy
+
+Open:
+
+```text
+https://tracker.lazyaf.party/api/health
+```
+
+It returns booleans only, never secret values. If `ai.ready` is `false`, at least one of `GEMINI_API_KEY` or `GROQ_API_KEY` is missing in Cloudflare. If `supabase.ok` is `false`, check `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`.
+
+When parsing fails, the app now shows the real reason: `AI is not configured`, a provider failure, or a daily-limit message. Known foods still resolve from your food library without calling AI.
 
 ## 4. Cloudflare Pages
 
@@ -147,7 +154,7 @@ npm run build:safe
 
 The app calls `/api/barcode`, which checks your cached `foods` table first and then Open Food Facts. It sends a proper User-Agent and stores successful products as public foods.
 
-Test separately with a known barcode such as `3017620422003` (Nutella) in the Barcode tab. Many Indian packaged products are missing or have incomplete Open Food Facts data; the UI falls back to manual entry. A barcode test that works in another app does not guarantee this API has Indian coverage.
+Test with a known barcode such as `3017620422003` (Nutella) from **Food items → Scan barcode**. Many Indian packaged products are missing or have incomplete Open Food Facts data; the UI falls back to manual entry. A barcode test that works in another app does not guarantee this API has Indian coverage.
 
 ## 6. Push reminders
 
@@ -169,32 +176,25 @@ npx web-push generate-vapid-keys
 
 The public key goes in both Cloudflare (`VAPID_PUBLIC_KEY` and `VITE_VAPID_PUBLIC_KEY`) and the browser build. The private key only goes to Cloudflare/GitHub Secrets. iOS requires the PWA to be added to the Home Screen before web push works.
 
-## 7. Local cloud development
+## 7. After deploy
 
-Browser values go in `.env.local`:
+1. Open `https://tracker.lazyaf.party`.
+2. Sign in with your email and the OTP from Resend.
+3. The first account becomes admin.
+4. Open **Admin** to confirm signups and the leaderboard are on.
+5. Open **Food items** and test search, manual add, and a known barcode.
+6. Open **Settings** and set water goal, cup size, day start and targets.
 
-```bash
-cp .env.example .env.local
-```
-
-Server values go in `.dev.vars`:
-
-```bash
-cp .dev.vars.example .dev.vars
-npx wrangler pages dev dist --compatibility-date=2026-01-01
-```
-
-Build once before `wrangler pages dev` so `dist/` exists. Without keys, `npm run dev` uses demo mode and does not need either file.
+The app does not need a local development server. Cloudflare Pages builds the client and deploys the functions automatically from the repo.
 
 ## Useful commands
 
+These are for the CI/hosted build and for checking a change before pushing:
+
 ```bash
-npm run dev            # demo unless .env.local is configured
 npm run typecheck      # TypeScript
-npm run build          # production bundle
-npm run build:safe     # build + client secret scan
-npm run preview        # preview the built client
 npm test               # Vitest
+npm run build:safe     # production bundle + client secret scan
 ```
 
 ## Data and privacy

@@ -1,19 +1,16 @@
-import type { IScannerControls } from "@zxing/browser";
 import {
   ArrowRight,
   Bookmark,
-  Camera,
   Check,
   Dumbbell,
   Loader2,
   Minus,
   Plus,
-  ScanBarcode,
   Sparkles,
   Trash2,
   UtensilsCrossed
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +20,6 @@ import { useToast } from "@/components/ui/toast";
 import {
   addExercise,
   createManualFood,
-  getBarcodeProduct,
   getDashboard,
   getRecentEntries,
   getSavedMeals,
@@ -32,18 +28,17 @@ import {
   parseMealText,
   saveLog
 } from "@/lib/api";
-import { EMPTY_NUTRIENTS, type BarcodeProduct, type LogEntry, type ParseItem, type Profile } from "@/lib/types";
+import { EMPTY_NUTRIENTS, type LogEntry, type ParseItem, type Profile } from "@/lib/types";
 import { normalizeNutrients, scaleNutrients } from "@/lib/nutrients";
 import { totalsForItems } from "@/lib/parser";
 import { formatNumber } from "@/lib/utils";
 import { addDaysKey, timeLabel } from "@/lib/date";
 
-type Tab = "describe" | "manual" | "barcode" | "saved" | "exercise";
+type Tab = "describe" | "manual" | "saved" | "exercise";
 
 const tabs: Array<{ id: Tab; label: string; icon: typeof Sparkles }> = [
   { id: "describe", label: "Describe", icon: Sparkles },
   { id: "manual", label: "Manual", icon: UtensilsCrossed },
-  { id: "barcode", label: "Barcode", icon: ScanBarcode },
   { id: "saved", label: "Saved", icon: Bookmark },
   { id: "exercise", label: "Exercise", icon: Dumbbell }
 ];
@@ -113,7 +108,6 @@ export function AddLogSheet({
 
       {tab === "describe" && <DescribeTab date={date} profile={profile} onSaved={finish} />}
       {tab === "manual" && <ManualTab date={date} onSaved={finish} />}
-      {tab === "barcode" && <BarcodeTab date={date} onSaved={finish} />}
       {tab === "saved" && <SavedTab date={date} onSaved={finish} />}
       {tab === "exercise" && <ExerciseTab date={date} onSaved={finish} />}
     </Sheet>
@@ -432,187 +426,6 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
         {busy ? "Saving…" : "Save food and add"}
       </Button>
     </form>
-  );
-}
-
-function BarcodeTab({ date, onSaved }: { date: string; onSaved: (message: string) => void }) {
-  const { toast } = useToast();
-  const [code, setCode] = useState("");
-  const [product, setProduct] = useState<BarcodeProduct | null>(null);
-  const [grams, setGrams] = useState(100);
-  const [busy, setBusy] = useState(false);
-  const [scanning, setScanning] = useState(false);
-
-  async function lookup(nextCode = code) {
-    if (!nextCode.trim()) return;
-    setBusy(true);
-    setProduct(null);
-    try {
-      const found = await getBarcodeProduct(nextCode.trim());
-      setProduct(found);
-      setGrams(found.serving_grams || 100);
-      setScanning(false);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Product not found.", "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function save() {
-    if (!product) return;
-    setBusy(true);
-    try {
-      const result = await saveLog({
-        raw_input: product.name,
-        logged_at: isoForLocalDate(date),
-        local_date: date,
-        source: "barcode",
-        items: [
-          {
-            name: product.name,
-            brand: product.brand,
-            barcode: product.barcode,
-            serving_name: product.serving_name,
-            serving_grams: product.serving_grams,
-            quantity: 1,
-            unit: "serving",
-            grams,
-            per100g: product.per100g,
-            unit_grams: product.serving_grams ? { serving: product.serving_grams } : {},
-            default_unit: "serving",
-            aliases: [product.name, product.brand].filter(Boolean) as string[],
-            source: "openfoodfacts",
-            confidence: 1
-          }
-        ]
-      });
-      onSaved(result.queued ? "Saved offline. It will sync when you reconnect." : "Product added to your day.");
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not add the product.", "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const scaled = product ? scaleNutrients(product.per100g, grams) : null;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex gap-2">
-        <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="Enter barcode number" inputMode="numeric" />
-        <Button onClick={() => lookup()} disabled={busy || !code.trim()} className="shrink-0">
-          {busy ? <Loader2 className="size-4 animate-spin" /> : "Look up"}
-        </Button>
-      </div>
-      <Button variant="outline" className="w-full" onClick={() => setScanning((current) => !current)}>
-        <Camera className="size-4" /> {scanning ? "Stop camera" : "Scan with camera"}
-      </Button>
-
-      {scanning && (
-        <BarcodeScanner
-          onDetected={(value) => {
-            setCode(value);
-            void lookup(value);
-          }}
-          onError={(message) => {
-            setScanning(false);
-            toast(message, "error");
-          }}
-        />
-      )}
-
-      {product && scaled && (
-        <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[13px] font-semibold">{product.name}</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">{product.brand || "Barcode product"}</p>
-            </div>
-            <Badge className="border-primary/30 text-primary">Found</Badge>
-          </div>
-          <div className="mt-3 flex items-end gap-3">
-            <div className="flex-1">
-              <label className="label-base" htmlFor="barcode-grams">Portion (g)</label>
-              <Input id="barcode-grams" type="number" min={1} value={grams} onChange={(event) => setGrams(Number(event.target.value))} />
-            </div>
-            <div className="text-right">
-              <p className="text-[20px] font-semibold numeric">{formatNumber(scaled.calories)} kcal</p>
-              <p className="text-[10px] text-muted-foreground numeric">
-                {formatNumber(scaled.carbs, 1)}c · {formatNumber(scaled.protein, 1)}p · {formatNumber(scaled.fat, 1)}f
-              </p>
-            </div>
-          </div>
-          <Button className="mt-3 w-full" onClick={save} disabled={busy}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-            Add product
-          </Button>
-        </div>
-      )}
-
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Barcode data comes from Open Food Facts. Indian packaged foods have uneven coverage, so manual entry is a good fallback.
-      </p>
-    </div>
-  );
-}
-
-function BarcodeScanner({ onDetected, onError }: { onDetected: (code: string) => void; onError: (message: string) => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const controlsRef = useRef<IScannerControls | null>(null);
-  const detectedRef = useRef(onDetected);
-  const errorRef = useRef(onError);
-  const [starting, setStarting] = useState(true);
-  detectedRef.current = onDetected;
-  errorRef.current = onError;
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!navigator.mediaDevices?.getUserMedia) {
-      errorRef.current("Camera access is not available in this browser.");
-      return;
-    }
-    void (async () => {
-      try {
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
-        if (cancelled) return;
-        const reader = new BrowserMultiFormatReader();
-        const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: "environment" } } },
-          videoRef.current ?? undefined,
-          (result) => {
-            if (result) {
-              controlsRef.current?.stop();
-              detectedRef.current(result.getText());
-            }
-          }
-        );
-        if (cancelled) {
-          controls.stop();
-        } else {
-          controlsRef.current = controls;
-          setStarting(false);
-        }
-      } catch (error) {
-        if (!cancelled) errorRef.current(error instanceof Error ? error.message : "Could not start the camera.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-      controlsRef.current?.stop();
-    };
-  }, []);
-
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-border bg-black">
-      <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline />
-      {starting && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-[12px] text-white">
-          <Loader2 className="mr-2 size-4 animate-spin" /> Starting camera…
-        </div>
-      )}
-      <div className="pointer-events-none absolute inset-[18%] rounded-xl border-2 border-primary/70" />
-    </div>
   );
 }
 

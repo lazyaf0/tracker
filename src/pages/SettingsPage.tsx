@@ -2,6 +2,7 @@ import {
   Bell,
   ChevronRight,
   Download,
+  Droplets,
   LogOut,
   Shield,
   Sparkles,
@@ -30,7 +31,7 @@ import { TIMEZONES } from "@/lib/date";
 import { ACTIVITY_LABELS, GOAL_LABELS, RATE_LABELS, calculateGoals, defaultGoalInput, goalsFromCalculator, type GoalCalculatorInput } from "@/lib/goals";
 import { downloadJson, formatNumber } from "@/lib/utils";
 import { VAPID_PUBLIC_KEY } from "@/lib/supabase";
-import type { ActivityLevel, BiologicalSex, GoalRate, GoalType, ThemePreference, UnitSystem } from "@/lib/types";
+import type { ActivityLevel, BiologicalSex, GoalRate, GoalType, Profile, ThemePreference, UnitSystem } from "@/lib/types";
 
 export function SettingsPage() {
   const { profile, patchProfile, signOut, isDemo } = useAuth();
@@ -189,6 +190,8 @@ export function SettingsPage() {
       </Section>
 
       <GoalSettings profileId={profile.id} goals={goalsQuery.data ?? null} onSaved={() => void queryClient.invalidateQueries({ queryKey: ["goals"] })} />
+
+      <WaterSettings profile={profile} onSave={(patch) => updateProfile(patch)} />
 
       <Section icon={Bell} title="Reminders" description="One daily nudge at 8:00 PM in your timezone.">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -405,6 +408,130 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
           <Button type="submit" className="w-full" disabled={busy}>{busy ? "Saving…" : "Save targets"}</Button>
         </form>
       )}
+    </Section>
+  );
+}
+
+type WaterUnit = "ml" | "l" | "cups";
+
+function waterDisplay(ml: number, unit: WaterUnit, cupMl: number) {
+  if (unit === "l") return String(Math.round((ml / 1000) * 100) / 100);
+  if (unit === "cups") return String(Math.round((ml / Math.max(1, cupMl)) * 10) / 10);
+  return String(Math.round(ml));
+}
+
+function waterMl(value: number, unit: WaterUnit, cupMl: number) {
+  if (!Number.isFinite(value)) return 0;
+  if (unit === "l") return value * 1000;
+  if (unit === "cups") return value * cupMl;
+  return value;
+}
+
+function WaterSettings({
+  profile,
+  onSave
+}: {
+  profile: Profile;
+  onSave: (patch: { water_goal_ml: number; water_cup_ml: number }) => Promise<void> | void;
+}) {
+  const { toast } = useToast();
+  const [unit, setUnit] = useState<WaterUnit>("ml");
+  const [goalText, setGoalText] = useState(() => waterDisplay(profile.water_goal_ml, "ml", profile.water_cup_ml));
+  const [cupMl, setCupMl] = useState(profile.water_cup_ml);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setUnit("ml");
+    setGoalText(waterDisplay(profile.water_goal_ml, "ml", profile.water_cup_ml));
+    setCupMl(profile.water_cup_ml);
+  }, [profile.water_goal_ml, profile.water_cup_ml]);
+
+  const currentMl = waterMl(Number(goalText), unit, cupMl);
+
+  function changeUnit(next: WaterUnit) {
+    const ml = waterMl(Number(goalText), unit, cupMl);
+    setUnit(next);
+    setGoalText(waterDisplay(ml, next, cupMl));
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const safeCup = Math.round(cupMl);
+    const safeMl = Math.round(currentMl);
+    if (!Number.isFinite(safeMl) || safeMl < 250 || safeMl > 10000) {
+      toast("Set a daily water goal between 250 ml and 10 L.", "error");
+      return;
+    }
+    if (!Number.isFinite(safeCup) || safeCup < 50 || safeCup > 1000) {
+      toast("Cup size should be between 50 ml and 1000 ml.", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSave({ water_goal_ml: safeMl, water_cup_ml: safeCup });
+      setCupMl(safeCup);
+      setGoalText(waterDisplay(safeMl, unit, safeCup));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cups = currentMl / Math.max(1, cupMl);
+
+  return (
+    <Section icon={Droplets} title="Water tracking" description="Set the goal once, then log by cup or litre.">
+      <form className="space-y-4" onSubmit={save}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label-base" htmlFor="water-goal">Daily goal</label>
+            <div className="flex gap-2">
+              <Input
+                id="water-goal"
+                type="number"
+                min={0}
+                step="any"
+                value={goalText}
+                onChange={(event) => setGoalText(event.target.value)}
+              />
+              <Select
+                aria-label="Water goal unit"
+                value={unit}
+                onChange={(event) => changeUnit(event.target.value as WaterUnit)}
+                className="w-[104px] shrink-0"
+              >
+                <option value="ml">ml</option>
+                <option value="l">litres</option>
+                <option value="cups">cups</option>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <label className="label-base" htmlFor="cup-size">Cup size</label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="cup-size"
+                type="number"
+                min={50}
+                max={1000}
+                step={10}
+                value={cupMl}
+                onChange={(event) => setCupMl(Number(event.target.value))}
+              />
+              <span className="text-[12px] text-muted-foreground">ml</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface/40 px-3 py-2.5">
+          <p className="text-[11px] text-muted-foreground">
+            <span className="font-semibold text-foreground numeric">{Math.round(currentMl)} ml</span>
+            <span className="mx-1.5">·</span>
+            <span className="font-semibold text-foreground numeric">{(currentMl / 1000).toFixed(2)} L</span>
+            <span className="mx-1.5">·</span>
+            <span className="font-semibold text-foreground numeric">{Math.round(cups * 10) / 10} cups</span>
+          </p>
+          <Button type="submit" size="sm" disabled={busy}>{busy ? "Saving…" : "Save water goal"}</Button>
+        </div>
+      </form>
     </Section>
   );
 }

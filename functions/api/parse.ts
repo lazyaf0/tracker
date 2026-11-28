@@ -1,13 +1,49 @@
 type Env = {
-  SUPABASE_URL: string;
-  SUPABASE_PUBLISHABLE_KEY: string;
-  SUPABASE_SECRET_KEY: string;
+  SUPABASE_URL?: string;
+  VITE_SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   GROQ_API_KEY?: string;
   GROQ_MODEL?: string;
   AI_DAILY_LIMIT_PER_USER?: string;
+  AI_DAILY_LIMIT?: string;
 };
+
+function supabaseUrl(env: Env) {
+  return env.SUPABASE_URL || env.VITE_SUPABASE_URL || "";
+}
+
+function publishableKey(env: Env) {
+  return (
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    env.VITE_SUPABASE_ANON_KEY ||
+    ""
+  );
+}
+
+function secretKey(env: Env) {
+  return env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "";
+}
+
+function serverReady(env: Env) {
+  return Boolean(supabaseUrl(env) && publishableKey(env) && secretKey(env));
+}
+
+function localDate(timezone: string) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
 
 type AiItem = {
   name: string;
@@ -219,7 +255,7 @@ async function sha256(value: string) {
 }
 
 function restHeaders(env: Env, secret = false) {
-  const key = secret ? env.SUPABASE_SECRET_KEY : env.SUPABASE_PUBLISHABLE_KEY;
+  const key = secret ? secretKey(env) : publishableKey(env);
   return {
     apikey: key,
     authorization: `Bearer ${key}`,
@@ -230,8 +266,8 @@ function restHeaders(env: Env, secret = false) {
 async function getUser(request: Request, env: Env) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  const response = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}` }
+  const response = await fetch(`${supabaseUrl(env)}/auth/v1/user`, {
+    headers: { apikey: publishableKey(env), authorization: `Bearer ${token}` }
   });
   if (!response.ok) return null;
   return (await response.json()) as { id: string; email?: string };
@@ -239,7 +275,7 @@ async function getUser(request: Request, env: Env) {
 
 async function getCached(env: Env, key: string) {
   const response = await fetch(
-    `${env.SUPABASE_URL}/rest/v1/parse_cache?key=eq.${encodeURIComponent(key)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=payload,provider&limit=1`,
+    `${supabaseUrl(env)}/rest/v1/parse_cache?key=eq.${encodeURIComponent(key)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=payload,provider&limit=1`,
     { headers: restHeaders(env, true) }
   );
   if (!response.ok) return null;
@@ -248,7 +284,7 @@ async function getCached(env: Env, key: string) {
 }
 
 async function putCache(env: Env, key: string, payload: unknown, provider: string) {
-  await fetch(`${env.SUPABASE_URL}/rest/v1/parse_cache`, {
+  await fetch(`${supabaseUrl(env)}/rest/v1/parse_cache`, {
     method: "POST",
     headers: { ...restHeaders(env, true), prefer: "resolution=merge-duplicates" },
     body: JSON.stringify({
@@ -262,7 +298,7 @@ async function putCache(env: Env, key: string, payload: unknown, provider: strin
 
 async function getUsage(env: Env, userId: string, date: string) {
   const response = await fetch(
-    `${env.SUPABASE_URL}/rest/v1/ai_usage?user_id=eq.${userId}&usage_date=eq.${date}&select=requests&limit=1`,
+    `${supabaseUrl(env)}/rest/v1/ai_usage?user_id=eq.${userId}&usage_date=eq.${date}&select=requests&limit=1`,
     { headers: restHeaders(env, true) }
   );
   if (!response.ok) return 0;
@@ -271,7 +307,7 @@ async function getUsage(env: Env, userId: string, date: string) {
 }
 
 async function recordUsage(env: Env, userId: string, date: string, requests: number, provider: string) {
-  await fetch(`${env.SUPABASE_URL}/rest/v1/ai_usage`, {
+  await fetch(`${supabaseUrl(env)}/rest/v1/ai_usage`, {
     method: "POST",
     headers: { ...restHeaders(env, true), prefer: "resolution=merge-duplicates" },
     body: JSON.stringify([{ user_id: userId, usage_date: date, requests: requests + 1, provider }])
@@ -281,10 +317,21 @@ async function recordUsage(env: Env, userId: string, date: string, requests: num
 export const onRequestPost = async (context: { request: Request; env: Env }) => {
   const { request, env } = context;
   try {
+    if (!serverReady(env)) {
+      return json(
+        {
+          error:
+            "The server is missing Supabase configuration. Add SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in Cloudflare Pages, then redeploy.",
+          code: "server_not_configured"
+        },
+        503
+      );
+    }
+
     const user = await getUser(request, env);
     if (!user) return json({ error: "Please sign in again." }, 401);
 
-    const body = (await request.json().catch(() => ({}))) as { text?: string; date?: string };
+    const body = (await request.json().catch(() => ({}))) as { text?: string; date?: string; timezone?: string };
     const text = String(body.text ?? "").trim();
     if (text.length < 2) return json({ error: "Describe what you ate first." }, 400);
     if (text.length > 1200) return json({ error: "That description is too long. Try fewer items at once." }, 400);
@@ -294,8 +341,24 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
     const cached = await getCached(env, key);
     if (cached) return json({ ...cached, cached: true });
 
-    const date = new Date().toISOString().slice(0, 10);
-    const limit = Number(env.AI_DAILY_LIMIT_PER_USER ?? "30") || 30;
+    const geminiReady = Boolean(env.GEMINI_API_KEY?.trim());
+    const groqReady = Boolean(env.GROQ_API_KEY?.trim());
+    if (!geminiReady && !groqReady) {
+      return json(
+        {
+          error:
+            "AI is not configured. Add GEMINI_API_KEY or GROQ_API_KEY in Cloudflare Pages, then redeploy. Known foods and manual entry still work.",
+          code: "ai_not_configured"
+        },
+        503
+      );
+    }
+
+    const requestedDate = String(body.date ?? "");
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
+      ? requestedDate
+      : localDate(String(body.timezone || "Asia/Kolkata"));
+    const limit = Number(env.AI_DAILY_LIMIT_PER_USER ?? env.AI_DAILY_LIMIT ?? "30") || 30;
     const used = await getUsage(env, user.id, date);
     if (used >= limit) {
       return json({ error: `You have used all ${limit} AI parses for today. Cached foods and manual entry still work.` }, 429);
@@ -303,14 +366,14 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
 
     let result: { items: AiItem[]; provider: string } | null = null;
     const errors: string[] = [];
-    if (env.GEMINI_API_KEY) {
+    if (geminiReady) {
       try {
         result = await callGemini(env, text);
       } catch (error) {
         errors.push(error instanceof Error ? error.message : "Gemini failed");
       }
     }
-    if (!result && env.GROQ_API_KEY) {
+    if (!result && groqReady) {
       try {
         result = await callGroq(env, text);
       } catch (error) {
@@ -319,7 +382,14 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
     }
     if (!result) {
       console.error("AI parse failed", errors);
-      return json({ error: "The AI is busy right now. Add this meal manually or try again in a minute." }, 502);
+      return json(
+        {
+          error: "The AI could not read that meal right now. Try again in a minute or add it manually.",
+          code: "ai_failed",
+          detail: errors.join(" | ").slice(0, 300)
+        },
+        502
+      );
     }
 
     const payload = { items: result.items, provider: result.provider };

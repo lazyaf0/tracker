@@ -545,8 +545,8 @@ export async function createManualFood(draft: FoodDraft): Promise<Food> {
       default_unit: draft.default_unit || "g",
       unit_grams: draft.unit_grams ?? {},
       per100g: normalizeNutrients(draft.per100g),
-      source: "manual",
-      confidence: 1
+      source: draft.source ?? "manual",
+      confidence: draft.confidence ?? 1
     })
     .select("*")
     .single();
