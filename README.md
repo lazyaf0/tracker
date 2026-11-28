@@ -39,8 +39,9 @@ Create a Supabase project (Singapore is fine). In the SQL editor, run these in o
 2. `supabase/migrations/0002_seed_foods.sql`
 3. `supabase/migrations/0003_ensure_profile.sql`
 4. `supabase/migrations/0004_goals_repair.sql`
+5. `supabase/migrations/0005_grants.sql`
 
-`0003` repairs accounts that signed in before the profile trigger existed. `0004` repairs the goals table, its RLS policies and its grants. Both are safe to run more than once.
+`0003` repairs accounts that signed in before the profile trigger existed. `0004` repairs the goals table and its RLS policies. `0005` restores the table grants to the API roles. They are safe to run more than once.
 
 The first account to sign in becomes `admin`. The profile row is created by a trigger. Signups are open by default; the admin can close them later in **Admin → Allow new signups**.
 
