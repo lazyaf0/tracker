@@ -312,6 +312,7 @@ export type BarcodeProduct = {
   serving_grams: number | null;
   per100g: Nutrients;
   image_url?: string | null;
+  food_id?: string | null;
 };
 
 export type DailySummary = {

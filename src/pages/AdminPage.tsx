@@ -20,7 +20,7 @@ import {
   updateAppSettings
 } from "@/lib/api";
 import { formatDateKey, timeLabel } from "@/lib/date";
-import { formatNumber } from "@/lib/utils";
+import { formatNumber, normalizeText } from "@/lib/utils";
 
 type Tab = "users" | "logs" | "foods";
 
@@ -43,10 +43,18 @@ export function AdminPage() {
   const settingsQuery = useQuery({ queryKey: ["app-settings"], queryFn: getAppSettings, enabled: profile?.role === "admin" });
 
   const selectedName = usersQuery.data?.find((user) => user.id === selectedUser)?.display_name;
-  const filteredFoods = useMemo(
-    () => (foodsQuery.data ?? []).filter((food) => `${food.name} ${food.brand ?? ""}`.toLowerCase().includes(search.toLowerCase())),
-    [foodsQuery.data, search]
-  );
+  const filteredFoods = useMemo(() => {
+    const seen = new Set<string>();
+    return [...(foodsQuery.data ?? [])]
+      .filter((food) => `${food.name} ${food.brand ?? ""}`.toLowerCase().includes(search.toLowerCase()))
+      .sort((a, b) => Number(b.is_public) - Number(a.is_public) || Number(b.is_verified) - Number(a.is_verified))
+      .filter((food) => {
+        const key = food.barcode?.trim() || normalizeText(food.name);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }, [foodsQuery.data, search]);
 
   if (profile?.role !== "admin") {
     return (
@@ -214,6 +222,7 @@ export function AdminPage() {
                         {formatDateKey(entry.local_date, "d MMM")} · {timeLabel(entry.logged_at)} · {formatNumber(calories)} kcal
                       </p>
                     </div>
+                    <Badge className="border-border/70 text-[9px] text-muted-foreground">Unpublished</Badge>
                     <Button size="sm" variant="outline" onClick={() => shareEntry(entry.id, entry.raw_input || "Shared meal")} disabled={busy !== null}>
                       {busy === entry.id ? "Sharing…" : "Publish"}
                     </Button>
@@ -250,9 +259,12 @@ export function AdminPage() {
                 {food.is_public ? (
                   <Badge className="border-primary/30 text-primary">Public</Badge>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={() => shareFood(food.id, food.name)} disabled={busy !== null}>
-                    {busy === food.id ? "Sharing…" : "Publish"}
-                  </Button>
+                  <>
+                    <Badge className="border-border/70 text-[9px] text-muted-foreground">{food.is_verified ? "Unpublished" : "Needs review"}</Badge>
+                    <Button size="sm" variant="outline" onClick={() => shareFood(food.id, food.name)} disabled={busy !== null}>
+                      {busy === food.id ? "Sharing…" : "Publish"}
+                    </Button>
+                  </>
                 )}
               </div>
             ))}

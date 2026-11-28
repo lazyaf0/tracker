@@ -6,11 +6,12 @@ import {
   Loader2,
   Minus,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   UtensilsCrossed
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,6 @@ import {
   getDashboard,
   getRecentEntries,
   getSavedMeals,
-  isoForLocalDate,
   logSavedMeal,
   parseMealText,
   saveLog
@@ -32,9 +32,11 @@ import { EMPTY_NUTRIENTS, type LogEntry, type ParseItem, type Profile } from "@/
 import { normalizeNutrients, scaleNutrients } from "@/lib/nutrients";
 import { totalsForItems } from "@/lib/parser";
 import { formatNumber } from "@/lib/utils";
-import { addDaysKey, timeLabel } from "@/lib/date";
+import { addDaysKey, localDateToIso, timeLabel } from "@/lib/date";
+import { errorMessage } from "@/lib/errors";
 
 type Tab = "describe" | "manual" | "saved" | "exercise";
+type EditableItem = ParseItem & { gramsText: string; proteinText: string; originalName: string };
 
 const tabs: Array<{ id: Tab; label: string; icon: typeof Sparkles }> = [
   { id: "describe", label: "Describe", icon: Sparkles },
@@ -117,12 +119,24 @@ export function AddLogSheet({
 function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profile; onSaved: (message: string) => void }) {
   const { toast } = useToast();
   const [text, setText] = useState("");
-  const [items, setItems] = useState<ParseItem[] | null>(null);
+  const [items, setItems] = useState<EditableItem[] | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState<number | null>(null);
+  const [mealTime, setMealTime] = useState(() => new Date().toTimeString().slice(0, 5));
 
   const totals = useMemo(() => (items ? totalsForItems(items) : null), [items]);
+
+  function editable(item: ParseItem): EditableItem {
+    const scaled = scaleNutrients(item.per100g, item.grams);
+    return {
+      ...item,
+      gramsText: String(Math.round(item.grams)),
+      proteinText: String(Number(scaled.protein.toFixed(1))),
+      originalName: item.name
+    };
+  }
 
   async function analyze() {
     if (!text.trim()) return;
@@ -134,28 +148,132 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
         toast("Could not find any food in that. Try naming each item on a new line.", "error");
         return;
       }
-      setItems(response.items);
+      setItems(response.items.map(editable));
       setProvider(response.provider ?? null);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not analyze that meal.", "error");
+      toast(errorMessage(error, "Could not analyze that meal."), "error");
     } finally {
       setBusy(false);
     }
   }
 
-  function setGrams(index: number, grams: number) {
+  function setGramsText(index: number, gramsText: string) {
     setItems((current) =>
-      (current ?? []).map((item, itemIndex) => (itemIndex === index ? { ...item, grams: Math.max(1, grams) } : item))
+      (current ?? []).map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        const grams = Number(gramsText);
+        if (!gramsText.trim() || !Number.isFinite(grams) || grams <= 0) {
+          return { ...item, gramsText };
+        }
+        const scaled = scaleNutrients(item.per100g, grams);
+        return {
+          ...item,
+          gramsText,
+          grams,
+          proteinText: String(Number(scaled.protein.toFixed(1)))
+        };
+      })
     );
+  }
+
+  function normalizeGrams(index: number) {
+    setItems((current) =>
+      (current ?? []).map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        const grams = Number(item.gramsText);
+        const safe = Number.isFinite(grams) && grams >= 1 ? grams : Math.max(1, item.grams);
+        return {
+          ...item,
+          grams: safe,
+          gramsText: String(Math.round(safe)),
+          proteinText: String(Number(scaleNutrients(item.per100g, safe).protein.toFixed(1)))
+        };
+      })
+    );
+  }
+
+  function setProteinText(index: number, proteinText: string) {
+    setItems((current) =>
+      (current ?? []).map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        const protein = Number(proteinText);
+        if (!proteinText.trim() || !Number.isFinite(protein) || protein < 0 || item.grams <= 0) {
+          return { ...item, proteinText };
+        }
+        return {
+          ...item,
+          proteinText,
+          per100g: { ...item.per100g, protein: (protein * 100) / item.grams }
+        };
+      })
+    );
+  }
+
+  function normalizeProtein(index: number) {
+    setItems((current) =>
+      (current ?? []).map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        return {
+          ...item,
+          proteinText: String(Number(scaleNutrients(item.per100g, item.grams).protein.toFixed(1)))
+        };
+      })
+    );
+  }
+
+  async function refetchItem(index: number) {
+    const item = items?.[index];
+    if (!item || !item.name.trim() || refreshing !== null) return;
+    if (item.name.trim() === item.originalName.trim()) return;
+    setRefreshing(index);
+    try {
+      const response = await parseMealText(
+        `${Math.round(item.grams)} g ${item.name.trim()}`,
+        profile.timezone,
+        date
+      );
+      const match = response.items[0];
+      if (!match) {
+        toast("That name did not match a food. You can edit the macros manually.", "error");
+        return;
+      }
+      setItems((current) =>
+        (current ?? []).map((row, itemIndex) => {
+          if (itemIndex !== index) return row;
+          return {
+            ...row,
+            food_id: match.food_id,
+            per100g: match.per100g,
+            unit_grams: match.unit_grams,
+            default_unit: match.default_unit,
+            aliases: match.aliases,
+            state: match.state,
+            confidence: match.confidence,
+            matched: match.matched,
+            originalName: row.name,
+            proteinText: String(Number(scaleNutrients(match.per100g, row.grams).protein.toFixed(1)))
+          };
+        })
+      );
+      toast(match.matched ? "Updated from your food memory." : "Updated with a fresh AI estimate.", "success");
+    } catch (error) {
+      toast(errorMessage(error, "Could not look that food up."), "error");
+    } finally {
+      setRefreshing(null);
+    }
   }
 
   async function save() {
     if (!items?.length) return;
+    if (refreshing !== null) {
+      toast("Wait for the updated food values first.", "error");
+      return;
+    }
     setSaving(true);
     try {
       const result = await saveLog({
         raw_input: text.trim(),
-        logged_at: isoForLocalDate(date),
+        logged_at: localDateToIso(date, mealTime || "12:00"),
         local_date: date,
         source: "ai",
         items: items.map((item) => ({
@@ -176,7 +294,7 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
       });
       onSaved(result.queued ? "Saved offline. It will sync when you reconnect." : "Added to your day.");
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not save this entry.", "error");
+      toast(errorMessage(error, "Could not save this entry."), "error");
     } finally {
       setSaving(false);
     }
@@ -229,18 +347,31 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
             {items.map((item, index) => {
               const scaled = scaleNutrients(item.per100g, item.grams);
               return (
-                <div key={`${item.name}-${index}`} className="rounded-xl border border-border bg-surface/50 p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-[13px] font-semibold">{item.name}</p>
-                        {item.confidence < 0.65 && <Badge className="border-amber-400/30 text-amber-300">Check this</Badge>}
-                        {item.matched && <Badge className="border-primary/30 text-primary">Remembered</Badge>}
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {formatNumber(item.quantity, 2)} {item.unit} · {formatNumber(scaled.calories)} kcal
-                      </p>
-                    </div>
+                <div key={index} className="rounded-xl border border-border bg-surface/50 p-3">
+                  <div className="flex items-start gap-2">
+                    <Input
+                      value={item.name}
+                      onChange={(event) =>
+                        setItems((current) =>
+                          (current ?? []).map((row, itemIndex) =>
+                            itemIndex === index ? { ...row, name: event.target.value } : row
+                          )
+                        )
+                      }
+                      onBlur={() => void refetchItem(index)}
+                      aria-label="Food name"
+                      className="h-8 min-w-0 flex-1 text-[13px] font-semibold"
+                    />
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Refresh food values"
+                      onClick={() => void refetchItem(index)}
+                      disabled={refreshing !== null}
+                    >
+                      <RefreshCw className={`size-3.5 ${refreshing === index ? "animate-spin" : ""}`} />
+                    </Button>
                     <button
                       type="button"
                       aria-label={`Remove ${item.name}`}
@@ -250,19 +381,39 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
                       <Trash2 className="size-3.5" />
                     </button>
                   </div>
-                  <div className="mt-2.5 flex items-center gap-3">
-                    <label className="text-[10px] uppercase tracking-wide text-muted-foreground" htmlFor={`grams-${index}`}>
-                      Weight (g)
-                    </label>
-                    <Input
-                      id={`grams-${index}`}
-                      type="number"
-                      min={1}
-                      value={Math.round(item.grams)}
-                      onChange={(event) => setGrams(index, Number(event.target.value))}
-                      className="h-8 w-24 text-[12px]"
-                    />
-                    <span className="ml-auto text-[10px] text-muted-foreground numeric">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] text-muted-foreground">
+                      {formatNumber(item.quantity, 2)} {item.unit} · {formatNumber(scaled.calories)} kcal
+                    </span>
+                    {item.confidence < 0.65 && <Badge className="border-amber-400/30 text-amber-300">Check this</Badge>}
+                    {item.matched && <Badge className="border-primary/30 text-primary">Remembered</Badge>}
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                    <div>
+                      <label className="label-base" htmlFor={`grams-${index}`}>Weight (g)</label>
+                      <Input
+                        id={`grams-${index}`}
+                        type="text"
+                        inputMode="decimal"
+                        value={item.gramsText}
+                        onChange={(event) => setGramsText(index, event.target.value)}
+                        onBlur={() => normalizeGrams(index)}
+                        className="h-8 text-[12px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="label-base" htmlFor={`protein-${index}`}>Protein (g)</label>
+                      <Input
+                        id={`protein-${index}`}
+                        type="text"
+                        inputMode="decimal"
+                        value={item.proteinText}
+                        onChange={(event) => setProteinText(index, event.target.value)}
+                        onBlur={() => normalizeProtein(index)}
+                        className="h-8 text-[12px]"
+                      />
+                    </div>
+                    <span className="pb-1.5 text-[10px] text-muted-foreground numeric">
                       {formatNumber(scaled.carbs, 1)}c · {formatNumber(scaled.protein, 1)}p · {formatNumber(scaled.fat, 1)}f
                     </span>
                   </div>
@@ -284,6 +435,18 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
               </p>
             </div>
           )}
+
+          <div className="flex items-center gap-3 rounded-xl border border-border bg-surface/40 px-3 py-2.5">
+            <label className="text-[10px] uppercase tracking-wide text-muted-foreground" htmlFor="meal-time">Time eaten</label>
+            <Input
+              id="meal-time"
+              type="time"
+              value={mealTime}
+              onChange={(event) => setMealTime(event.target.value)}
+              className="h-8 w-32 text-[12px]"
+            />
+            <span className="ml-auto text-[10px] text-muted-foreground">{formatNumber(items.length)} items</span>
+          </div>
 
           <div className="flex gap-2">
             <Button variant="outline" className="flex-1" onClick={() => setItems(null)}>
@@ -307,6 +470,7 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
   const [servingGrams, setServingGrams] = useState(100);
   const [state, setState] = useState("");
   const [per100g, setPer100g] = useState({ ...EMPTY_NUTRIENTS });
+  const [mealTime, setMealTime] = useState(() => new Date().toTimeString().slice(0, 5));
   const [busy, setBusy] = useState(false);
 
   function update(key: keyof typeof per100g, value: number) {
@@ -333,7 +497,7 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
       });
       const result = await saveLog({
         raw_input: `${servingName} ${name.trim()}`,
-        logged_at: isoForLocalDate(date),
+        logged_at: localDateToIso(date, mealTime || "12:00"),
         local_date: date,
         source: "manual",
         items: [
@@ -376,7 +540,7 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
         </div>
         <div>
           <label className="label-base" htmlFor="serving-grams">Serving weight (g)</label>
-          <Input id="serving-grams" type="number" min={1} value={servingGrams} onChange={(event) => setServingGrams(Number(event.target.value))} />
+          <ClearableNumber id="serving-grams" value={servingGrams} onChange={setServingGrams} />
         </div>
       </div>
       <div>
@@ -399,13 +563,10 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
         ].map(([key, label, unit]) => (
           <div key={key}>
             <label className="label-base" htmlFor={`nutrient-${key}`}>{label} / 100g</label>
-            <Input
+            <ClearableNumber
               id={`nutrient-${key}`}
-              type="number"
-              min={0}
-              step={key === "calories" ? 1 : 0.1}
               value={per100g[key as keyof typeof per100g]}
-              onChange={(event) => update(key as keyof typeof per100g, Number(event.target.value))}
+              onChange={(value) => update(key as keyof typeof per100g, value)}
             />
             <span className="mt-1 block text-right text-[10px] text-muted-foreground">{unit}</span>
           </div>
@@ -414,12 +575,16 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label-base" htmlFor="fiber">Fibre / 100g</label>
-          <Input id="fiber" type="number" min={0} step={0.1} value={per100g.fiber} onChange={(event) => update("fiber", Number(event.target.value))} />
+          <ClearableNumber id="fiber" value={per100g.fiber} onChange={(value) => update("fiber", value)} />
         </div>
         <div>
           <label className="label-base" htmlFor="sugar">Sugar / 100g</label>
-          <Input id="sugar" type="number" min={0} step={0.1} value={per100g.sugar} onChange={(event) => update("sugar", Number(event.target.value))} />
+          <ClearableNumber id="sugar" value={per100g.sugar} onChange={(value) => update("sugar", value)} />
         </div>
+      </div>
+      <div>
+        <label className="label-base" htmlFor="manual-time">Time eaten</label>
+        <Input id="manual-time" type="time" value={mealTime} onChange={(event) => setMealTime(event.target.value)} className="h-9 w-40" />
       </div>
       <Button type="submit" className="w-full" size="lg" disabled={busy}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
@@ -432,6 +597,7 @@ function ManualTab({ date, onSaved }: { date: string; onSaved: (message: string)
 function SavedTab({ date, onSaved }: { date: string; onSaved: (message: string) => void }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [mealTime, setMealTime] = useState(() => new Date().toTimeString().slice(0, 5));
   const savedQuery = useQuery({ queryKey: ["saved-meals"], queryFn: () => getSavedMeals() });
   const recentQuery = useQuery({ queryKey: ["recent", 6], queryFn: () => getRecentEntries(6) });
 
@@ -440,7 +606,7 @@ function SavedTab({ date, onSaved }: { date: string; onSaved: (message: string) 
     if (!meal) return;
     setBusy(mealId);
     try {
-      const result = await logSavedMeal(meal, date, isoForLocalDate(date));
+      const result = await logSavedMeal(meal, date, localDateToIso(date, mealTime || "12:00"));
       onSaved(result.queued ? "Saved offline. It will sync when you reconnect." : "Saved meal added to your day.");
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not log the saved meal.", "error");
@@ -473,7 +639,7 @@ function SavedTab({ date, onSaved }: { date: string; onSaved: (message: string) 
       }
       const result = await saveLog({
         raw_input: "Copy of yesterday",
-        logged_at: isoForLocalDate(date),
+        logged_at: localDateToIso(date, mealTime || "12:00"),
         local_date: date,
         source: "repeat",
         items
@@ -491,7 +657,7 @@ function SavedTab({ date, onSaved }: { date: string; onSaved: (message: string) 
     try {
       const result = await saveLog({
         raw_input: entry.raw_input || "Repeated entry",
-        logged_at: isoForLocalDate(date),
+        logged_at: localDateToIso(date, mealTime || "12:00"),
         local_date: date,
         source: "repeat",
         items: entry.items.map((item) => ({
@@ -515,6 +681,11 @@ function SavedTab({ date, onSaved }: { date: string; onSaved: (message: string) 
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center gap-3 rounded-xl border border-border bg-surface/40 px-3 py-2.5">
+        <label className="text-[10px] uppercase tracking-wide text-muted-foreground" htmlFor="saved-time">Time eaten</label>
+        <Input id="saved-time" type="time" value={mealTime} onChange={(event) => setMealTime(event.target.value)} className="h-8 w-32 text-[12px]" />
+      </div>
+
       <Button variant="outline" className="w-full" onClick={copyYesterday} disabled={busy !== null}>
         {busy === "yesterday" ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
         Copy everything from yesterday
@@ -588,6 +759,40 @@ function SavedTab({ date, onSaved }: { date: string; onSaved: (message: string) 
   );
 }
 
+function ClearableNumber({
+  id,
+  value,
+  onChange,
+  placeholder
+}: {
+  id?: string;
+  value: number;
+  onChange: (value: number) => void;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(value ? String(value) : "");
+
+  useEffect(() => {
+    if (document.activeElement?.id !== id) setText(value ? String(value) : "");
+  }, [value, id]);
+
+  return (
+    <Input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      value={text}
+      placeholder={placeholder ?? "0"}
+      onChange={(event) => {
+        setText(event.target.value);
+        const parsed = Number(event.target.value);
+        onChange(Number.isFinite(parsed) ? parsed : 0);
+      }}
+      onBlur={() => setText(value ? String(value) : "")}
+    />
+  );
+}
+
 function ExerciseTab({ date, onSaved }: { date: string; onSaved: (message: string) => void }) {
   const { toast } = useToast();
   const [name, setName] = useState("Walk");
@@ -624,11 +829,11 @@ function ExerciseTab({ date, onSaved }: { date: string; onSaved: (message: strin
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label-base" htmlFor="exercise-minutes">Minutes</label>
-          <Input id="exercise-minutes" type="number" min={1} value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} />
+          <ClearableNumber id="exercise-minutes" value={minutes} onChange={setMinutes} />
         </div>
         <div>
           <label className="label-base" htmlFor="exercise-calories">Calories burned</label>
-          <Input id="exercise-calories" type="number" min={1} value={calories} onChange={(event) => setCalories(Number(event.target.value))} />
+          <ClearableNumber id="exercise-calories" value={calories} onChange={setCalories} />
         </div>
       </div>
       <div className="flex items-center gap-2 text-[11px] text-muted-foreground">

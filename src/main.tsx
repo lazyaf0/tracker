@@ -34,8 +34,15 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   import("virtual:pwa-register")
-    .then(({ registerSW }) => registerSW({ immediate: true }))
-    .catch(() => {
-      // The app still works online if registration is unavailable.
+    .then(({ registerSW }) =>
+      registerSW({
+        immediate: true,
+        onRegisterError(error) {
+          console.warn("[Tracker] Service worker registration failed", error);
+        }
+      })
+    )
+    .catch((error) => {
+      console.warn("[Tracker] PWA registration module failed", error);
     });
 }

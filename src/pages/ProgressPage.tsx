@@ -1,5 +1,5 @@
-import { Scale, TrendingDown, TrendingUp } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { Scale, Trash2, TrendingDown, TrendingUp } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -7,8 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/auth";
-import { getDailySummaries, getGoals, getWeights, saveWeight, todayFor } from "@/lib/api";
+import { deleteWeight, getDailySummaries, getGoals, getWeights, saveWeight, todayFor } from "@/lib/api";
 import { addDaysKey, formatDateKey } from "@/lib/date";
+import { errorMessage } from "@/lib/errors";
 import { formatNumber, percent, todayIso } from "@/lib/utils";
 import type { WeightLog } from "@/lib/types";
 
@@ -18,6 +19,7 @@ export function ProgressPage() {
   const queryClient = useQueryClient();
   const today = profile ? todayFor(profile) : todayIso().slice(0, 10);
   const [weight, setWeight] = useState("");
+  const [weightDate, setWeightDate] = useState(today);
   const [busy, setBusy] = useState(false);
 
   const weightsQuery = useQuery({ queryKey: ["weights"], queryFn: () => getWeights(90), enabled: Boolean(profile) });
@@ -36,6 +38,11 @@ export function ProgressPage() {
   const monthAgo = weights.find((row) => row.local_date >= addDaysKey(today, -30)) ?? weights[0];
   const change = latest && monthAgo ? latest.weight_kg - monthAgo.weight_kg : null;
   const goal = goalsQuery.data;
+  const selectedWeight = weights.find((row) => row.local_date === weightDate);
+
+  useEffect(() => {
+    setWeight(selectedWeight ? String(selectedWeight.weight_kg) : "");
+  }, [weightDate, weightsQuery.data]);
 
   const summary = summaryQuery.data ?? [];
   const loggedDays = summary.filter((row) => row.calories > 0);
@@ -53,15 +60,35 @@ export function ProgressPage() {
       toast("Enter a weight between 20 and 300 kg.", "error");
       return;
     }
+    if (weightDate > today) {
+      toast("You cannot log a future weight.", "error");
+      return;
+    }
     setBusy(true);
     try {
-      await saveWeight(today, value);
-      setWeight("");
+      await saveWeight(weightDate, value);
       void queryClient.invalidateQueries({ queryKey: ["weights"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      toast("Weight logged.", "success");
+      void queryClient.invalidateQueries({ queryKey: ["summaries"] });
+      toast(selectedWeight ? "Weight updated." : "Weight logged.", "success");
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not save your weight.", "error");
+      toast(errorMessage(error, "Could not save your weight."), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeWeight(row: WeightLog) {
+    if (!window.confirm(`Delete the ${formatDateKey(row.local_date, "d MMM yyyy")} weight entry?`)) return;
+    setBusy(true);
+    try {
+      await deleteWeight(row.id);
+      void queryClient.invalidateQueries({ queryKey: ["weights"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["summaries"] });
+      toast("Weight entry deleted.", "success");
+    } catch (error) {
+      toast(errorMessage(error, "Could not delete the weight entry."), "error");
     } finally {
       setBusy(false);
     }
@@ -108,13 +135,52 @@ export function ProgressPage() {
               <p className="mt-1 text-[11px] text-muted-foreground">One weigh-in a week is enough.</p>
             </div>
           )}
-          <form onSubmit={submitWeight} className="mt-4 flex items-end gap-2">
-            <div className="flex-1">
-              <label className="label-base" htmlFor="weight">Today&apos;s weight (kg)</label>
+          <form onSubmit={submitWeight} className="mt-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div>
+              <label className="label-base" htmlFor="weight-date">Date</label>
+              <Input id="weight-date" type="date" max={today} value={weightDate} onChange={(event) => setWeightDate(event.target.value)} />
+            </div>
+            <div>
+              <label className="label-base" htmlFor="weight">{selectedWeight ? "Update weight (kg)" : "Weight (kg)"}</label>
               <Input id="weight" type="number" min={20} max={300} step={0.1} value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="e.g. 72.4" />
             </div>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Log weight"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : selectedWeight ? "Update" : "Log weight"}</Button>
           </form>
+          <p className="mt-2 text-[10px] text-muted-foreground">
+            One entry per date. Pick an earlier date to add or correct history.
+          </p>
+
+          {weights.length > 0 && (
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Weight log</p>
+              <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                {[...weights].reverse().map((row, reverseIndex) => {
+                  const index = weights.length - 1 - reverseIndex;
+                  const previous = index > 0 ? weights[index - 1] : null;
+                  const difference = previous ? row.weight_kg - previous.weight_kg : null;
+                  return (
+                    <div key={row.id} className="flex items-center gap-2 rounded-lg border border-border bg-surface/40 px-2.5 py-2">
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 text-left"
+                        onClick={() => setWeightDate(row.local_date)}
+                      >
+                        <span className="text-[11px] font-medium">{formatDateKey(row.local_date, "d MMM yyyy")}</span>
+                        {row.local_date === today && <span className="ml-1.5 text-[9px] text-primary">today</span>}
+                      </button>
+                      <span className="text-[12px] font-semibold numeric">{formatNumber(row.weight_kg, 1)} kg</span>
+                      <span className={`w-14 text-right text-[10px] numeric ${difference === null ? "text-muted-foreground/50" : difference < 0 ? "text-primary" : difference > 0 ? "text-[hsl(4_72%_64%)]" : "text-muted-foreground"}`}>
+                        {difference === null ? "—" : `${difference > 0 ? "+" : ""}${formatNumber(difference, 1)}`}
+                      </span>
+                      <Button type="button" size="icon-sm" variant="ghost" aria-label="Delete weight entry" onClick={() => void removeWeight(row)} disabled={busy}>
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </Card>
 
         <Card className="p-4 sm:p-5">

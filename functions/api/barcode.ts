@@ -118,6 +118,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
     );
     if (cachedResponse.ok) {
       const rows = (await cachedResponse.json()) as Array<{
+        id: string;
         name: string;
         brand: string | null;
         serving_name: string | null;
@@ -128,6 +129,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
       if (food && number(food.per100g?.calories) > 0) {
         return json({
           barcode: code,
+          food_id: food.id,
           name: food.name,
           brand: food.brand,
           serving_name: food.serving_name,
@@ -174,26 +176,8 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
       image_url: product.image_url || null
     };
 
-    await fetch(`${supabaseUrl(env)}/rest/v1/foods`, {
-      method: "POST",
-      headers: { ...restHeaders(env), prefer: "return=minimal" },
-      body: JSON.stringify({
-        owner_id: null,
-        name: product.product_name.slice(0, 160),
-        brand: (product.brands || "").slice(0, 100) || null,
-        barcode: code,
-        serving_name: product.serving_size || null,
-        serving_grams: servingQuantity,
-        default_unit: "serving",
-        unit_grams: servingQuantity ? { serving: servingQuantity } : {},
-        per100g,
-        source: "openfoodfacts",
-        confidence: 0.8,
-        is_public: true,
-        is_verified: false
-      })
-    }).catch(() => undefined);
-
+    // Do not publish on lookup. The user explicitly saves the product to their
+    // library, and only an admin can publish it for everyone.
     return json(payload);
   } catch (error) {
     console.error(error);

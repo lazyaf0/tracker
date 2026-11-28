@@ -53,14 +53,19 @@ export function SettingsPage() {
   }
 
   async function requestNotifications() {
-    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
-      toast("Notifications are not available on this browser.", "error");
+    if (!window.isSecureContext || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      toast("Notifications need HTTPS and a browser with push support.", "error");
       return;
     }
     if (!VAPID_PUBLIC_KEY) {
-      toast("Push notifications are not configured yet.", "error");
+      toast("Push notifications are not configured yet. Add VITE_VAPID_PUBLIC_KEY and redeploy.", "error");
       return;
     }
+    if (Notification.permission === "denied") {
+      toast("Notifications are blocked for this site. Allow them in the browser's site settings.", "error");
+      return;
+    }
+
     setPushBusy(true);
     try {
       const permission = await Notification.requestPermission();
@@ -68,16 +73,28 @@ export function SettingsPage() {
         toast("Notification permission was not granted.", "error");
         return;
       }
-      const registration = await Promise.race([
+
+      let registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) {
+        registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      }
+      registration = await Promise.race([
         navigator.serviceWorker.ready,
         new Promise<never>((_, reject) =>
-          window.setTimeout(() => reject(new Error("Notifications need the installed app or a reload. Try again after refreshing.")), 5000)
+          window.setTimeout(
+            () => reject(new Error("The offline worker did not start. Reload once, then try again.")),
+            12_000
+          )
         )
       ]);
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-      });
+
+      const existing = await registration.pushManager.getSubscription();
+      const subscription =
+        existing ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+        }));
       await savePushSubscription(subscription.toJSON());
       toast("Daily reminder enabled.", "success");
     } catch (error) {

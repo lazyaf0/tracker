@@ -90,7 +90,11 @@ Return ONLY a JSON object with this shape:
 
 Critical rules:
 - Every nutrient value MUST be per 100 grams of the food, never for the portion eaten. grams is the edible weight of this portion.
-- Estimate Indian foods and home-cooked dishes realistically. For composite dishes, give the mixed dish's per-100g values.
+- Estimate Indian foods and home-cooked dishes realistically. For a composite dish with no stated ingredients or percentages, give one mixed dish and its per-100g values.
+- If a composite dish gives a total weight and an ingredient percentage, split it into its stated components. Example: "200g soya and potato sabji with 80% soya" means 160g cooked soya + 40g cooked potato. Do not also return the sabji, and do not return 200g of dry soya.
+- For a split dish, the component grams MUST add up to the stated total. Use the same cooked/raw state for the weight and the per-100g values.
+- Never convert a cooked weight into a dry weight unless the user explicitly says dry. Never add ingredients, sides, garnishes or brands the user did not mention.
+- Never return both a dish and its components. Never return the same ingredient twice.
 - Use cooked/raw state when the user says it. "3 eggs boiled" means state="boiled", quantity=3, unit="egg", grams=150.
 - unit_grams maps common count units to grams: egg=50, chapati/roti=40, idli=50, dosa=90, banana=118, apple=180, slice=30, scoop=30, cup=240 (or the real food density), tbsp=15, tsp=5.
 - If quantity is in grams or ml, grams equals that quantity. If the user names a count, use unit_grams.
@@ -337,7 +341,9 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
     if (text.length > 1200) return json({ error: "That description is too long. Try fewer items at once." }, 400);
 
     const normalized = normalizeText(text);
-    const key = await sha256(normalized);
+    // v2 invalidates old composite-dish results that split "soya and potato sabji"
+    // into a dry soya item plus a separate sabji.
+    const key = await sha256(`v2:${normalized}`);
     const cached = await getCached(env, key);
     if (cached) return json({ ...cached, cached: true });
 

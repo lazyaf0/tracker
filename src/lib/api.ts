@@ -4,6 +4,7 @@ import {
   demoAddWater,
   demoBarcodeLookup,
   demoCreateFood,
+  demoCreateSavedMeal,
   demoDeleteExercise,
   demoDeleteLog,
   demoDeleteSavedMeal,
@@ -19,6 +20,7 @@ import {
   demoGetProfile,
   demoGetRecentEntries,
   demoGetSavedMeals,
+  demoDeleteWeight,
   demoGetWeights,
   demoGetProfile as demoProfile,
   demoLogSavedMeal,
@@ -50,6 +52,7 @@ import type {
   ParseResponse,
   Profile,
   SavedMeal,
+  SaveLogItem,
   SaveLogPayload,
   WaterLog,
   WeightLog
@@ -320,6 +323,67 @@ export async function saveEntryAsMeal(entryId: string, name: string, isPublic = 
   return String(data);
 }
 
+export async function createSavedMeal(name: string, items: SaveLogItem[]): Promise<string> {
+  if (!items.length) throw new Error("Add at least one ingredient.");
+  if (!isSupabaseConfigured) return demoCreateSavedMeal(name, items);
+  const session = await requireSession();
+  const { data: meal, error } = await supabase
+    .from("saved_meals")
+    .insert({ user_id: session.user.id, name: name.trim() || "Saved meal", notes: null, is_public: false })
+    .select("id")
+    .single();
+  if (error) throw error;
+
+  try {
+    const rows: Array<{
+      saved_meal_id: string;
+      food_id: string;
+      quantity: number;
+      unit: string;
+      grams: number;
+      state: string | null;
+      sort_order: number;
+    }> = [];
+
+    for (const [index, item] of items.entries()) {
+      let foodId = item.food_id ?? null;
+      if (!foodId) {
+        if (!item.per100g) throw new Error(`${item.name} needs nutrition values.`);
+        const food = await createManualFood({
+          name: item.name,
+          brand: item.brand ?? null,
+          barcode: item.barcode ?? null,
+          serving_name: item.serving_name ?? null,
+          serving_grams: item.serving_grams ?? null,
+          default_unit: item.default_unit ?? "g",
+          unit_grams: item.unit_grams ?? {},
+          per100g: item.per100g,
+          source: (item.source as FoodDraft["source"] | undefined) ?? "ai",
+          confidence: item.confidence ?? 0.8,
+          aliases: item.aliases ?? [item.name]
+        });
+        foodId = food.id;
+      }
+      rows.push({
+        saved_meal_id: meal.id,
+        food_id: foodId,
+        quantity: item.quantity,
+        unit: item.unit,
+        grams: item.grams,
+        state: item.state ?? null,
+        sort_order: index
+      });
+    }
+
+    const { error: itemsError } = await supabase.from("saved_meal_items").insert(rows);
+    if (itemsError) throw itemsError;
+    return meal.id;
+  } catch (error) {
+    await supabase.from("saved_meals").delete().eq("id", meal.id);
+    throw error;
+  }
+}
+
 export async function deleteSavedMeal(id: string) {
   if (!isSupabaseConfigured) {
     demoDeleteSavedMeal(id);
@@ -397,6 +461,15 @@ export async function saveWeight(date: string, weightKg: number): Promise<Weight
     .single();
   if (error) throw error;
   return data as WeightLog;
+}
+
+export async function deleteWeight(id: string): Promise<void> {
+  if (!isSupabaseConfigured) {
+    demoDeleteWeight(id);
+    return;
+  }
+  const { error } = await supabase.from("weight_logs").delete().eq("id", id);
+  if (error) throw error;
 }
 
 export async function addExercise(
@@ -481,15 +554,19 @@ async function resolveKnownItems(text: string): Promise<{ resolved: ParseItem[];
   return { resolved, unresolved };
 }
 
+const COMPOSITE_DESCRIPTION = /\b(sabji|sabzi|curry|masala|stew|casserole|thali)\b|\d+\s*%\s*(?:soya|paneer|chicken|rice|potato|veg|vegetable)/i;
+
 export async function parseMealText(text: string, timezone: string, date: string): Promise<ParseResponse> {
   if (!isSupabaseConfigured) {
     return { items: demoParseText(text), provider: "demo" };
   }
   const session = await requireSession();
 
-  // Resolve each known ingredient independently. This is the per-food memory:
-  // only the genuinely unknown fragments are sent to the AI.
-  const known = await resolveKnownItems(text);
+  // Composite dishes need the AI to see the whole sentence. Splitting them at
+  // "and" turns "soya and potato sabji" into a fake standalone soya item.
+  const known = COMPOSITE_DESCRIPTION.test(text)
+    ? { resolved: [] as ParseItem[], unresolved: [text] }
+    : await resolveKnownItems(text);
   if (known.resolved.length && !known.unresolved.length) {
     return { items: known.resolved, provider: "cache", cached: true };
   }

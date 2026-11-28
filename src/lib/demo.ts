@@ -14,6 +14,7 @@ import type {
   ParseItem,
   Profile,
   SavedMeal,
+  SaveLogItem,
   SaveLogPayload,
   WaterLog,
   WeightLog
@@ -513,6 +514,63 @@ export function demoGetSavedMeals(): SavedMeal[] {
   return [...loadState().meals].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+export function demoCreateSavedMeal(name: string, items: SaveLogItem[]): string {
+  const state = loadState();
+  const mealId = crypto.randomUUID();
+  const mealItems: SavedMeal["items"] = items.map((item, index) => {
+    let food = item.food_id ? state.foods.find((row) => row.id === item.food_id) : undefined;
+    if (!food) {
+      if (!item.per100g) throw new Error(`${item.name} needs nutrition values.`);
+      food = {
+        id: crypto.randomUUID(),
+        owner_id: state.profile.id,
+        name: item.name,
+        brand: item.brand ?? null,
+        barcode: item.barcode ?? null,
+        serving_name: item.serving_name ?? null,
+        serving_grams: item.serving_grams ?? null,
+        default_unit: item.default_unit ?? "g",
+        unit_grams: item.unit_grams ?? {},
+        per100g: normalizeNutrients(item.per100g),
+        source: (item.source as Food["source"] | undefined) ?? "ai",
+        confidence: item.confidence ?? 0.8,
+        is_public: false,
+        is_verified: false,
+        created_at: new Date().toISOString()
+      };
+      state.foods.push(food);
+      state.aliases[normalizeText(food.name)] = food.id;
+      for (const alias of item.aliases ?? []) {
+        const key = normalizeText(alias);
+        if (key) state.aliases[key] = food.id;
+      }
+    }
+    return {
+      id: crypto.randomUUID(),
+      saved_meal_id: mealId,
+      food_id: food.id,
+      quantity: item.quantity,
+      unit: item.unit,
+      grams: item.grams,
+      state: item.state ?? null,
+      sort_order: index,
+      food
+    };
+  });
+
+  state.meals.push({
+    id: mealId,
+    user_id: state.profile.id,
+    name: name.trim() || "Saved meal",
+    notes: null,
+    is_public: false,
+    created_at: new Date().toISOString(),
+    items: mealItems
+  });
+  persistState();
+  return mealId;
+}
+
 export function demoSaveEntryAsMeal(entryId: string, name: string, isPublic = false): string {
   const state = loadState();
   const entry = state.entries.find((row) => row.id === entryId);
@@ -605,6 +663,12 @@ export function demoSaveWeight(date: string, weightKg: number): WeightLog {
   state.weights.push(row);
   persistState();
   return row;
+}
+
+export function demoDeleteWeight(id: string) {
+  const state = loadState();
+  state.weights = state.weights.filter((row) => row.id !== id);
+  persistState();
 }
 
 export function demoAddExercise(date: string, name: string, minutes: number, calories: number): ExerciseLog {

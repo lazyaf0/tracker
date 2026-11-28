@@ -1,5 +1,5 @@
-import { Camera, Carrot, Loader2, Plus, ScanBarcode, Search, Sparkles } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { Bookmark, Camera, Carrot, Loader2, Plus, ScanBarcode, Search, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { Badge } from "@/components/ui/badge";
@@ -305,6 +305,7 @@ function BarcodeSheet({
   const { toast } = useToast();
   const [code, setCode] = useState("");
   const [product, setProduct] = useState<BarcodeProduct | null>(null);
+  const [foodId, setFoodId] = useState<string | null>(null);
   const [grams, setGrams] = useState(100);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -313,9 +314,11 @@ function BarcodeSheet({
     if (!nextCode.trim()) return;
     setBusy(true);
     setProduct(null);
+    setFoodId(null);
     try {
       const found = await getBarcodeProduct(nextCode.trim());
       setProduct(found);
+      setFoodId(found.food_id ?? null);
       setGrams(found.serving_grams || 100);
       setScanning(false);
     } catch (error) {
@@ -325,10 +328,44 @@ function BarcodeSheet({
     }
   }
 
+  async function ensureFood(current: BarcodeProduct) {
+    if (foodId) return foodId;
+    const food = await createManualFood({
+      name: current.name,
+      brand: current.brand,
+      barcode: current.barcode,
+      serving_name: current.serving_name || "serving",
+      serving_grams: current.serving_grams,
+      default_unit: "serving",
+      unit_grams: current.serving_grams ? { serving: current.serving_grams } : {},
+      per100g: current.per100g,
+      source: "openfoodfacts",
+      confidence: 0.8,
+      aliases: [current.name, current.brand].filter(Boolean) as string[]
+    });
+    setFoodId(food.id);
+    setProduct((value) => (value ? { ...value, food_id: food.id } : value));
+    return food.id;
+  }
+
+  async function saveToLibrary() {
+    if (!product) return;
+    setBusy(true);
+    try {
+      await ensureFood(product);
+      toast(`${product.name} saved to your food library.`, "success");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not save this product.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function add() {
     if (!product) return;
     setBusy(true);
     try {
+      const id = await ensureFood(product);
       const result = await saveLog({
         raw_input: `${formatNumber(grams)} g ${product.name}`,
         logged_at: isoForLocalDate(date),
@@ -336,6 +373,7 @@ function BarcodeSheet({
         source: "barcode",
         items: [
           {
+            food_id: id,
             name: product.name,
             brand: product.brand,
             barcode: product.barcode,
@@ -410,7 +448,7 @@ function BarcodeSheet({
             <div className="mt-3 flex items-end gap-3">
               <div className="flex-1">
                 <label className="label-base" htmlFor="barcode-grams">Portion (g)</label>
-                <Input id="barcode-grams" type="number" min={1} value={grams} onChange={(event) => setGrams(Number(event.target.value))} />
+                <ClearableNumber id="barcode-grams" min={1} value={grams} onChange={setGrams} />
               </div>
               <div className="text-right">
                 <p className="text-[20px] font-semibold numeric">{formatNumber(scaled.calories)} kcal</p>
@@ -419,15 +457,20 @@ function BarcodeSheet({
                 </p>
               </div>
             </div>
-            <Button className="mt-3 w-full" onClick={add} disabled={busy}>
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-              Add to today
-            </Button>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button variant="outline" onClick={() => void saveToLibrary()} disabled={busy}>
+                <Bookmark className="size-4" /> Save to library
+              </Button>
+              <Button onClick={add} disabled={busy}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Add to today
+              </Button>
+            </div>
           </div>
         )}
 
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Scanned products are saved to the shared food library automatically. Indian packaged-food coverage in Open Food Facts is uneven, so manual entry remains available.
+          Products are not published automatically. Save one to your library, and an admin can share it with everyone later. Indian packaged-food coverage in Open Food Facts is uneven, so manual entry remains available.
         </p>
       </div>
     </Sheet>
@@ -530,7 +573,7 @@ function ManualFoodSheet({
           </div>
           <div>
             <label className="label-base" htmlFor="manual-serving-grams">Serving size (g)</label>
-            <Input id="manual-serving-grams" type="number" min={1} value={form.servingGrams} onChange={(event) => set("servingGrams", Number(event.target.value))} />
+            <ClearableNumber id="manual-serving-grams" min={1} value={form.servingGrams} onChange={(value) => set("servingGrams", value)} />
           </div>
         </div>
 
@@ -546,13 +589,11 @@ function ManualFoodSheet({
           ].map(([key, label, unit]) => (
             <div key={key}>
               <label className="label-base" htmlFor={`manual-${key}`}>{label} {unit && <span className="text-muted-foreground">({unit})</span>}</label>
-              <Input
+              <ClearableNumber
                 id={`manual-${key}`}
-                type="number"
                 min={0}
-                step="any"
                 value={form[key as keyof typeof form] as number}
-                onChange={(event) => set(key as keyof typeof form, Number(event.target.value) as never)}
+                onChange={(value) => set(key as keyof typeof form, value as never)}
               />
             </div>
           ))}
@@ -572,5 +613,50 @@ function ManualFoodSheet({
         </Button>
       </form>
     </Sheet>
+  );
+}
+
+function ClearableNumber({
+  id,
+  value,
+  onChange,
+  min = 0
+}: {
+  id: string;
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+}) {
+  const [text, setText] = useState(value ? String(value) : "");
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) setText(value ? String(value) : "");
+  }, [value]);
+
+  return (
+    <Input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      value={text}
+      placeholder="0"
+      onFocus={() => { focused.current = true; }}
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        const parsed = Number(next);
+        onChange(next.trim() && Number.isFinite(parsed) ? Math.max(min, parsed) : 0);
+      }}
+      onBlur={() => {
+        focused.current = false;
+        const parsed = Number(text);
+        if (!text.trim() || !Number.isFinite(parsed)) {
+          setText(value ? String(value) : "");
+        } else {
+          setText(String(Math.max(min, parsed)));
+        }
+      }}
+    />
   );
 }

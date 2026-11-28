@@ -62,7 +62,7 @@ export function CalendarPage() {
           </Button>
           <div className="text-center">
             <p className="text-[14px] font-semibold">{formatDateKey(anchor, "MMMM yyyy")}</p>
-            <p className="text-[10px] text-muted-foreground">Daily calories remaining</p>
+            <p className="text-[10px] text-muted-foreground">Daily calories</p>
           </div>
           <Button variant="ghost" size="icon-sm" onClick={() => shift(1)} aria-label="Next month">
             <ChevronRight className="size-4" />
@@ -85,7 +85,8 @@ export function CalendarPage() {
             <div className="grid grid-cols-7 gap-1">
               {cells.map((cell) => {
                 const row = map.get(cell.key);
-                const remaining = row ? goal - row.calories : null;
+                const consumed = row && row.calories > 0 ? row.calories : null;
+                const over = consumed !== null && goal > 0 && consumed > goal;
                 const isToday = cell.key === today;
                 const hasData = Boolean(row && (row.calories > 0 || row.water_ml > 0));
                 return (
@@ -104,14 +105,14 @@ export function CalendarPage() {
                     <span className={`text-[11px] font-medium ${isToday ? "text-primary" : ""}`}>{cell.day}</span>
                     <span
                       className={`mt-0.5 text-[8px] font-medium numeric ${
-                        remaining === null
+                        consumed === null
                           ? "text-muted-foreground/40"
-                          : remaining < 0
+                          : over
                             ? "text-[hsl(4_70%_63%)]"
                             : "text-primary/75"
                       }`}
                     >
-                      {remaining === null ? "·" : formatSigned(remaining)}
+                      {consumed === null ? "·" : formatNumber(consumed)}
                     </span>
                   </button>
                 );

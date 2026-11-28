@@ -24,7 +24,7 @@ import { useAuth } from "@/auth";
 import { addWater, getDailySummaries, getDashboard, getGoals, todayFor } from "@/lib/api";
 import { addDaysKey, formatDateKey, timeLabel, weekdayShort, dayNumber } from "@/lib/date";
 import { dailyReview } from "@/lib/goals";
-import { formatNumber, formatSigned, percent } from "@/lib/utils";
+import { formatNumber, percent } from "@/lib/utils";
 import type { LogEntry } from "@/lib/types";
 
 const macroMeta = [
@@ -129,7 +129,8 @@ export function DashboardPage() {
       <div className="mb-5 flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar" aria-label="Week">
         {week.map((key) => {
           const summary = summaryMap.get(key);
-          const dayRemaining = summary ? goal - summary.calories : null;
+          const dayCalories = summary && summary.calories > 0 ? summary.calories : null;
+          const dayOver = dayCalories !== null && goal > 0 && dayCalories > goal;
           const selected = key === date;
           return (
             <button
@@ -146,8 +147,8 @@ export function DashboardPage() {
                 {weekdayShort(key)}
               </span>
               <span className={`mt-0.5 text-[16px] font-semibold leading-none ${selected ? "text-foreground" : ""}`}>{dayNumber(key)}</span>
-              <span className={`mt-1 text-[8px] font-medium numeric ${dayRemaining === null ? "text-muted-foreground/40" : dayRemaining < 0 ? "text-[hsl(4_70%_65%)]" : "text-primary/70"}`}>
-                {dayRemaining === null ? "—" : formatSigned(dayRemaining)}
+              <span className={`mt-1 text-[8px] font-medium numeric ${dayCalories === null ? "text-muted-foreground/40" : dayOver ? "text-[hsl(4_70%_65%)]" : "text-primary/70"}`}>
+                {dayCalories === null ? "—" : formatNumber(dayCalories)}
               </span>
             </button>
           );
@@ -172,11 +173,13 @@ export function DashboardPage() {
             <Card className="card-sheen overflow-hidden p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.17em] text-muted-foreground">Remaining</p>
+                  <p className="text-[11px] uppercase tracking-[0.17em] text-muted-foreground">{remaining < 0 ? "Over goal" : "Remaining"}</p>
                   <p className={`mt-1 text-[38px] font-semibold leading-none tracking-[-0.04em] numeric ${remaining < 0 ? "text-[hsl(4_72%_64%)]" : ""}`}>
-                    {formatNumber(remaining)}
+                    {formatNumber(Math.abs(remaining))}
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">Calories left today</p>
+                  <p className={`mt-1 text-[11px] text-muted-foreground ${remaining < 0 ? "text-[hsl(4_72%_64%)]" : ""}`}>
+                    {remaining < 0 ? "Calories over goal" : "Calories left today"}
+                  </p>
                 </div>
                 <div className="flex size-11 items-center justify-center rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-300">
                   <Flame className="size-5" />
@@ -269,20 +272,6 @@ export function DashboardPage() {
           </div>
 
           <aside className="space-y-4">
-            <Card className="p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="size-3.5 text-primary" />
-                  <h2 className="text-[12px] font-semibold">Daily review</h2>
-                </div>
-                <span className="text-[10px] text-muted-foreground">{streak} day streak</span>
-              </div>
-              <div className="mt-3 space-y-2">
-                {review.map((line) => (
-                  <p key={line} className="text-[12px] leading-relaxed text-muted-foreground">{line}</p>
-                ))}
-              </div>
-            </Card>
             <Card className="p-4">
               <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Quick numbers</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -422,7 +411,7 @@ function DailyReviewCard({
   streak: number;
 }) {
   return (
-    <Card className="p-4 lg:hidden">
+    <Card className="p-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Sparkles className="size-3.5 text-primary" />

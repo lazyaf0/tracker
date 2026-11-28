@@ -7,10 +7,12 @@ const OFFLINE_URLS = ["/", "/index.html", ...manifest.map((entry) => entry.url)]
 
 sw.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll([...new Set(OFFLINE_URLS)].filter((url) => !url.endsWith(".map"))))
-      .then(() => sw.skipWaiting())
+    caches.open(CACHE).then(async (cache) => {
+      const urls = [...new Set(OFFLINE_URLS)].filter((url) => !url.endsWith(".map"));
+      // One missing hashed asset must not leave the app with no active worker.
+      await Promise.allSettled(urls.map((url) => cache.add(url)));
+      await sw.skipWaiting();
+    })
   );
 });
 
