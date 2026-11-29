@@ -15,22 +15,21 @@ type Workout = {
   met: number;
   rate: number;
   unit: "reps" | "seconds";
-  glyph: string;
 };
 
 const WORKOUTS: Workout[] = [
-  { id: "pushup", name: "Push-up", met: 8, rate: 20, unit: "reps", glyph: "🤸" },
-  { id: "pullup", name: "Pull-up", met: 8, rate: 10, unit: "reps", glyph: "🧗" },
-  { id: "squat", name: "Squat", met: 5, rate: 22, unit: "reps", glyph: "🏋️" },
-  { id: "plank", name: "Plank", met: 3.8, rate: 60, unit: "seconds", glyph: "🧘" },
-  { id: "lunge", name: "Lunge", met: 4, rate: 20, unit: "reps", glyph: "🚶" },
-  { id: "burpee", name: "Burpee", met: 8, rate: 12, unit: "reps", glyph: "🔥" },
-  { id: "jumping-jack", name: "Jumping jack", met: 8, rate: 40, unit: "reps", glyph: "⭐" },
-  { id: "mountain-climber", name: "Mountain climber", met: 8, rate: 50, unit: "reps", glyph: "⛰️" },
-  { id: "situp", name: "Sit-up", met: 4, rate: 20, unit: "reps", glyph: "🧘" },
-  { id: "glute-bridge", name: "Glute bridge", met: 3.5, rate: 20, unit: "reps", glyph: "🌉" },
-  { id: "high-knees", name: "High knees", met: 8, rate: 60, unit: "reps", glyph: "🏃" },
-  { id: "dip", name: "Dip", met: 5, rate: 15, unit: "reps", glyph: "💪" }
+  { id: "pushup", name: "Push-up", met: 8, rate: 20, unit: "reps" },
+  { id: "pullup", name: "Pull-up", met: 8, rate: 10, unit: "reps" },
+  { id: "squat", name: "Squat", met: 5, rate: 22, unit: "reps" },
+  { id: "plank", name: "Plank", met: 3.8, rate: 60, unit: "seconds" },
+  { id: "lunge", name: "Lunge", met: 4, rate: 20, unit: "reps" },
+  { id: "burpee", name: "Burpee", met: 8, rate: 12, unit: "reps" },
+  { id: "jumping-jack", name: "Jumping jack", met: 8, rate: 40, unit: "reps" },
+  { id: "mountain-climber", name: "Mountain climber", met: 8, rate: 50, unit: "reps" },
+  { id: "situp", name: "Sit-up", met: 4, rate: 20, unit: "reps" },
+  { id: "glute-bridge", name: "Glute bridge", met: 3.5, rate: 20, unit: "reps" },
+  { id: "high-knees", name: "High knees", met: 8, rate: 60, unit: "reps" },
+  { id: "dip", name: "Dip", met: 5, rate: 15, unit: "reps" }
 ];
 
 const SPEED = { walk: 5, run: 9.7 };
@@ -163,7 +162,7 @@ export function BurnItOff({
                         onClick={() => setSelected((current) => active ? current.filter((id) => id !== workout.id) : [...current, workout.id])}
                         className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors ${active ? "border-primary/35 bg-primary/10 text-foreground" : "border-border bg-surface/30 text-muted-foreground"}`}
                       >
-                        <span className="text-[16px]" aria-hidden="true">{workout.glyph}</span>
+                        <WorkoutIcon id={workout.id} className="size-5 shrink-0" />
                         <span className="flex-1">{workout.name}</span>
                         {active && <Check className="size-3 text-primary" />}
                       </button>
@@ -181,7 +180,7 @@ export function BurnItOff({
                   <div className="mt-2.5 space-y-2">
                     {workoutPlan.map((item) => (
                       <div key={item.id} className="flex items-center gap-2 text-[11px]">
-                        <span className="text-[16px]" aria-hidden="true">{item.glyph}</span>
+                        <WorkoutIcon id={item.id} className="size-5 shrink-0" />
                         <span className="flex-1">{item.name}</span>
                         <span className="text-right font-semibold numeric">
                           {item.sets} × {item.perSet} {item.unit === "seconds" ? "sec" : "reps"}
@@ -204,5 +203,91 @@ export function BurnItOff({
         </div>
       </Sheet>
     </>
+  );
+}
+
+function WorkoutIcon({ id, className }: { id: string; className?: string }) {
+  const line = {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const
+  };
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      {id === "pushup" && (
+        <>
+          <circle cx="5" cy="10" r="1.6" {...line} />
+          <path d="M6.5 10.5 18 14.5M9 11.5v6M12 12.8v5.7M18 14.5l2.5 4" {...line} />
+        </>
+      )}
+      {id === "pullup" && (
+        <>
+          <path d="M4 4h16M8 4l2.5 5M16 4l-2.5 5M12 9.5v6M12 15.5l-3 5M12 15.5l3 5" {...line} />
+          <circle cx="12" cy="7.5" r="1.6" {...line} />
+        </>
+      )}
+      {id === "squat" && (
+        <>
+          <circle cx="12" cy="3.8" r="1.6" {...line} />
+          <path d="M12 5.5v6.5M12 7.5 7 10M12 7.5l5 2.5M12 12l-4 4v5M12 12l4 4v5" {...line} />
+        </>
+      )}
+      {id === "plank" && (
+        <>
+          <circle cx="4.5" cy="10" r="1.5" {...line} />
+          <path d="M6 10.8 18.5 10.8M8.5 11v6.5M11 11v6.5M18.5 10.8l2.5 6.2" {...line} />
+        </>
+      )}
+      {id === "lunge" && (
+        <>
+          <circle cx="12" cy="3.8" r="1.6" {...line} />
+          <path d="M12 5.5v6.5M12 7.5 7 9.5M12 7.5l5 2M12 12l-5 5v4M12 12l4.5 3.5h4" {...line} />
+        </>
+      )}
+      {id === "burpee" && (
+        <>
+          <circle cx="12" cy="3.5" r="1.6" {...line} />
+          <path d="M12 5.2v6M12 6.8 6.5 3.2M12 6.8l5.5-3.6M12 11.2 8 16v5M12 11.2 16 16v5" {...line} />
+        </>
+      )}
+      {id === "jumping-jack" && (
+        <>
+          <circle cx="12" cy="3.5" r="1.6" {...line} />
+          <path d="M12 5.2v7M12 6.8 5.5 3.5M12 6.8l6.5-3.3M12 12.2 7 20M12 12.2l5 7.8" {...line} />
+        </>
+      )}
+      {id === "mountain-climber" && (
+        <>
+          <circle cx="4.5" cy="8.5" r="1.5" {...line} />
+          <path d="M6 9.5 16.5 9.5M9 9.8v6.8M16.5 9.5 12 13l-3 3M16.5 9.5 19.5 15l-1 3" {...line} />
+        </>
+      )}
+      {id === "situp" && (
+        <>
+          <circle cx="4.5" cy="6" r="1.5" {...line} />
+          <path d="M6 7.5 12 13M7 8.5 4 12M12 13h6l3 4M12 13l-2 3" {...line} />
+        </>
+      )}
+      {id === "glute-bridge" && (
+        <>
+          <circle cx="3.8" cy="8" r="1.5" {...line} />
+          <path d="M5.5 9.5 12 12l4.5-5.5M12 12l5 2.5M7 10.5 4 14M17 9.5l2.5 5M12 12v4" {...line} />
+        </>
+      )}
+      {id === "high-knees" && (
+        <>
+          <circle cx="12" cy="3.5" r="1.6" {...line} />
+          <path d="M12 5.2v7M12 6.8 7 9.5M12 6.8l5 2.7M12 12.2 7 18v3M12 12.2l4-2.5 2 2.5" {...line} />
+        </>
+      )}
+      {id === "dip" && (
+        <>
+          <path d="M5 8h14M7.5 8v5M16.5 8v5M9 13h6M12 13v4M12 17l-3 4M12 17l3 4" {...line} />
+          <circle cx="12" cy="5.5" r="1.5" {...line} />
+        </>
+      )}
+    </svg>
   );
 }

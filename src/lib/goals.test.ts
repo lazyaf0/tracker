@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateGoals, goalsFromCalculator, macrosFor, validateGoalInput } from "./goals";
+import { calculateGoals, goalsFromCalculator, macrosFor, proteinPerKg, validateGoalInput } from "./goals";
 
 describe("goal calculator", () => {
   it("uses Mifflin-St Jeor and the activity multiplier", () => {
@@ -106,5 +106,16 @@ describe("macrosFor", () => {
     expect(macros.protein_g).toBeGreaterThanOrEqual(50);
     expect(macros.protein_g).toBeLessThanOrEqual(220);
     expect(macros.fat_g).toBeGreaterThan(0);
+  });
+
+  it("scales protein by goal and activity", () => {
+    expect(proteinPerKg("lose", "sedentary")).toBe(0.9);
+    expect(proteinPerKg("lose", "light")).toBe(1.3);
+    expect(proteinPerKg("lose", "moderate")).toBe(1.6);
+    expect(proteinPerKg("maintain", "moderate")).toBe(1.4);
+    expect(proteinPerKg("gain", "very_active")).toBe(2.0);
+    expect(macrosFor(2000, 70, "lose", "sedentary").protein_g).toBeLessThan(
+      macrosFor(2000, 70, "lose", "moderate").protein_g
+    );
   });
 });

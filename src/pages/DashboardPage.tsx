@@ -41,8 +41,12 @@ export function DashboardPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<LogEntry | null>(null);
   const [burnDismissed, setBurnDismissed] = useState(false);
+  const [swipeX, setSwipeX] = useState(0);
+  const [swipeAnimating, setSwipeAnimating] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const swipeDirection = useRef<1 | -1 | null>(null);
   const swiped = useRef(false);
+  const queryClient = useQueryClient();
   const today = profile ? todayFor(profile) : new Date().toISOString().slice(0, 10);
   const date = params.date ?? today;
   const isToday = date === today;
@@ -82,23 +86,68 @@ export function DashboardPage() {
     setBurnDismissed(true);
   }
 
+  useEffect(() => {
+    const direction = swipeDirection.current;
+    if (!direction) return;
+    swipeDirection.current = null;
+    setSwipeAnimating(false);
+    setSwipeX(direction > 0 ? window.innerWidth : -window.innerWidth);
+    const frame = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setSwipeAnimating(true);
+        setSwipeX(0);
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [date]);
+
+  function preloadDay(day: string) {
+    void queryClient.prefetchQuery({ queryKey: ["dashboard", day], queryFn: () => getDashboard(day) });
+  }
+
   function onTouchStart(event: TouchEvent<HTMLDivElement>) {
     if (event.touches.length !== 1) return;
     const target = event.target as HTMLElement;
-    if (target.closest("input, textarea, select")) return;
+    if (target.closest("input, textarea, select, [data-no-swipe]")) return;
     touchStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    preloadDay(addDaysKey(date, -1));
+    preloadDay(addDaysKey(date, 1));
+  }
+
+  function onTouchMove(event: TouchEvent<HTMLDivElement>) {
+    const start = touchStart.current;
+    if (!start || event.touches.length !== 1) return;
+    const dx = event.touches[0].clientX - start.x;
+    const dy = event.touches[0].clientY - start.y;
+    if (Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+    const resistance = Math.max(-window.innerWidth * 0.35, Math.min(window.innerWidth * 0.35, dx));
+    setSwipeAnimating(false);
+    setSwipeX(resistance);
   }
 
   function onTouchEnd(event: TouchEvent<HTMLDivElement>) {
     const start = touchStart.current;
     touchStart.current = null;
-    if (!start || event.changedTouches.length !== 1) return;
+    if (!start || event.changedTouches.length !== 1) {
+      setSwipeX(0);
+      return;
+    }
     const dx = event.changedTouches[0].clientX - start.x;
     const dy = event.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) {
+      setSwipeAnimating(true);
+      setSwipeX(0);
+      return;
+    }
+    const direction = dx < 0 ? 1 : -1;
+    swipeDirection.current = direction;
     swiped.current = true;
-    window.setTimeout(() => { swiped.current = false; }, 350);
-    go(addDaysKey(date, dx < 0 ? 1 : -1));
+    setSwipeAnimating(true);
+    setSwipeX(dx < 0 ? -window.innerWidth : window.innerWidth);
+    window.setTimeout(() => {
+      go(addDaysKey(date, direction));
+      window.setTimeout(() => { swiped.current = false; }, 350);
+    }, 165);
   }
 
   const week = useMemo(() => {
@@ -115,7 +164,7 @@ export function DashboardPage() {
   const streak = useMemo(() => {
     let count = 0;
     let key = summaryMap.get(today)?.calories ? today : addDaysKey(today, -1);
-    while (summaryMap.get(key)?.calories || summaryMap.get(key)?.water_ml) {
+    while (summaryMap.get(key)?.calories) {
       count += 1;
       key = addDaysKey(key, -1);
     }
@@ -139,18 +188,8 @@ export function DashboardPage() {
   }
 
   return (
-    <div
-      className="pb-28"
-      onTouchStart={onTouchStart}
-      onTouchEnd={onTouchEnd}
-      onTouchCancel={() => { touchStart.current = null; }}
-      onClickCapture={(event) => {
-        if (!swiped.current) return;
-        event.preventDefault();
-        event.stopPropagation();
-        swiped.current = false;
-      }}
-    >
+    <div className="overflow-x-clip pb-28">
+
       <header className="mb-5 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Button variant="ghost" size="icon-sm" aria-label="Previous day" onClick={() => go(addDaysKey(date, -1))}>
@@ -172,7 +211,7 @@ export function DashboardPage() {
         )}
       </header>
 
-      <div className="mb-5 flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar" aria-label="Week">
+      <div className="mb-5 grid grid-cols-7 gap-1" aria-label="Week" data-no-swipe>
         {week.map((key) => {
           const summary = summaryMap.get(key);
           const dayCalories = summary && summary.calories > 0 ? summary.calories : null;
@@ -183,17 +222,17 @@ export function DashboardPage() {
               key={key}
               type="button"
               onClick={() => go(key)}
-              className={`flex min-w-[46px] flex-1 flex-col items-center rounded-xl border px-1.5 py-2 transition-colors ${
+              className={`flex min-w-0 flex-col items-center rounded-xl border px-0.5 py-2 transition-colors ${
                 selected
                   ? "border-primary/30 bg-primary/10 text-foreground"
                   : "border-transparent bg-surface/30 text-muted-foreground hover:bg-surface"
               }`}
             >
-              <span className={`text-[9px] font-semibold uppercase tracking-wider ${selected ? "text-primary" : ""}`}>
+              <span className={`text-[8px] font-semibold uppercase tracking-wide ${selected ? "text-primary" : ""}`}>
                 {weekdayShort(key)}
               </span>
-              <span className={`mt-0.5 text-[16px] font-semibold leading-none ${selected ? "text-foreground" : ""}`}>{dayNumber(key)}</span>
-              <span className={`mt-1 text-[8px] font-medium numeric ${dayCalories === null ? "text-muted-foreground/40" : dayOver ? "text-[hsl(4_70%_65%)]" : "text-primary/70"}`}>
+              <span className={`mt-0.5 text-[15px] font-semibold leading-none ${selected ? "text-foreground" : ""}`}>{dayNumber(key)}</span>
+              <span className={`mt-1 text-[7.5px] font-medium numeric ${dayCalories === null ? "text-muted-foreground/40" : dayOver ? "text-[hsl(4_70%_65%)]" : "text-primary/70"}`}>
                 {dayCalories === null ? "—" : formatNumber(dayCalories)}
               </span>
             </button>
@@ -201,6 +240,20 @@ export function DashboardPage() {
         })}
       </div>
 
+      <div
+        className="min-h-[50vh] will-change-transform"
+        style={{ transform: `translateX(${swipeX}px)`, transition: swipeAnimating ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" : "none" }}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={() => { touchStart.current = null; setSwipeAnimating(true); setSwipeX(0); }}
+        onClickCapture={(event) => {
+          if (!swiped.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          swiped.current = false;
+        }}
+      >
       {dashboardQuery.isLoading ? (
         <DashboardSkeleton />
       ) : dashboardQuery.isError ? (
@@ -350,6 +403,7 @@ export function DashboardPage() {
           </aside>
         </div>
       )}
+      </div>
 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md lg:left-[238px]">
         <div className="mx-auto flex max-w-3xl items-center gap-2">

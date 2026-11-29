@@ -58,10 +58,45 @@ export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => v
       }
 
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        });
+        async function openCamera(deviceId?: string) {
+          return navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: deviceId
+              ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+              : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+          });
+        }
+
+        // Ask for the environment camera first. On phones with several rear
+        // lenses this can still land on the ultra-wide, so enumerate the
+        // labels and switch to the normal rear camera when we can identify it.
+        stream = await openCamera();
+        if (cancelled) {
+          stopStream();
+          return;
+        }
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const cameras = devices.filter((device) => device.kind === "videoinput" && device.deviceId);
+          const rearCameras = cameras.filter((device) => /back|rear|environment/i.test(device.label));
+          const standardRear = rearCameras.filter(
+            (device) => !/ultra[\s-]?wide|wide[\s-]?angle|telephoto|macro|depth|front|selfie/i.test(device.label)
+          );
+          const mainCamera =
+            standardRear.find((device) => /camera2?\s*0|camera\s*0|main/i.test(device.label)) ??
+            standardRear[0] ??
+            rearCameras[0];
+          if (mainCamera?.deviceId) {
+            const preferred = await openCamera(mainCamera.deviceId);
+            stream.getTracks().forEach((track) => track.stop());
+            stream = preferred;
+          }
+        } catch {
+          // Device labels vary by browser. The environment camera is still a
+          // valid fallback when enumeration is unavailable.
+        }
+
         if (cancelled) {
           stopStream();
           return;
@@ -70,11 +105,20 @@ export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => v
         const track = stream.getVideoTracks()[0];
         if (track) {
           try {
-            await track.applyConstraints({
-              advanced: [{ focusMode: "continuous" } as unknown as MediaTrackConstraintSet]
-            });
+            const capabilities = (track.getCapabilities?.() ?? {}) as unknown as {
+              focusMode?: string[];
+              exposureMode?: string[];
+              zoom?: { min: number; max: number };
+            };
+            const advanced: MediaTrackConstraintSet[] = [];
+            if (capabilities.focusMode?.includes("continuous")) advanced.push({ focusMode: "continuous" } as MediaTrackConstraintSet);
+            if (capabilities.exposureMode?.includes("continuous")) advanced.push({ exposureMode: "continuous" } as MediaTrackConstraintSet);
+            if (capabilities.zoom) {
+              advanced.push({ zoom: Math.min(Math.max(capabilities.zoom.min, 1), capabilities.zoom.max) } as MediaTrackConstraintSet);
+            }
+            if (advanced.length) await track.applyConstraints({ advanced });
           } catch {
-            // Continuous autofocus is not exposed by every camera/browser.
+            // Continuous autofocus/zoom is not exposed by every camera/browser.
           }
         }
 

@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/auth";
 import { saveGoals } from "@/lib/api";
@@ -29,8 +30,12 @@ export function OnboardingPage() {
   const [timezone, setTimezone] = useState(profile?.timezone || currentTimezone());
   const [input, setInput] = useState<GoalCalculatorInput>(() => defaultGoalInput());
   const [busy, setBusy] = useState(false);
+  const [attempted, setAttempted] = useState(false);
 
   const plan = useMemo(() => calculateGoals(input), [input]);
+  const ageInvalid = attempted && (input.age < 13 || input.age > 100);
+  const heightInvalid = attempted && (input.height_cm < 80 || input.height_cm > 260);
+  const weightInvalid = attempted && (input.weight_kg < 25 || input.weight_kg > 400);
 
   if (!profile) return <Navigate to="/login" replace />;
   if (profile.onboarding_complete) return <Navigate to="/" replace />;
@@ -42,6 +47,7 @@ export function OnboardingPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!profile) return;
+    setAttempted(true);
     const invalid = validateGoalInput(input);
     if (invalid) {
       toast(invalid, "error");
@@ -131,15 +137,15 @@ export function OnboardingPage() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="label-base" htmlFor="age">Age</label>
-                  <Input id="age" type="number" min={13} max={100} required value={input.age} onChange={(event) => update("age", Number(event.target.value))} />
+                  <NumberField id="age" min={13} max={100} required invalid={ageInvalid} value={input.age} onChange={(value) => update("age", value)} />
                 </div>
                 <div>
                   <label className="label-base" htmlFor="height">Height (cm)</label>
-                  <Input id="height" type="number" min={120} max={230} required value={input.height_cm} onChange={(event) => update("height_cm", Number(event.target.value))} />
+                  <NumberField id="height" min={80} max={260} required invalid={heightInvalid} value={input.height_cm} onChange={(value) => update("height_cm", value)} />
                 </div>
                 <div>
                   <label className="label-base" htmlFor="weight">Weight (kg)</label>
-                  <Input id="weight" type="number" min={30} max={250} step={0.1} required value={input.weight_kg} onChange={(event) => update("weight_kg", Number(event.target.value))} />
+                  <NumberField id="weight" min={25} max={400} step={0.1} required invalid={weightInvalid} value={input.weight_kg} onChange={(value) => update("weight_kg", value)} />
                 </div>
               </div>
               <div>

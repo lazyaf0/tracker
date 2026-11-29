@@ -15,6 +15,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/auth";
@@ -317,7 +318,11 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
     };
   }, [goals]);
   const [input, setInput] = useState<GoalCalculatorInput>(initial);
+  const [attempted, setAttempted] = useState(false);
   const plan = useMemo(() => calculateGoals(input), [input]);
+  const ageInvalid = attempted && (input.age < 13 || input.age > 100);
+  const heightInvalid = attempted && (input.height_cm < 80 || input.height_cm > 260);
+  const weightInvalid = attempted && (input.weight_kg < 25 || input.weight_kg > 400);
 
   useEffect(() => {
     setInput(initial);
@@ -329,6 +334,7 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setAttempted(true);
     const invalid = validateGoalInput(input);
     if (invalid) {
       toast(invalid, "error");
@@ -374,15 +380,15 @@ function GoalSettings({ profileId, goals, onSaved }: { profileId: string; goals:
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="label-base" htmlFor="settings-age">Age</label>
-              <Input id="settings-age" type="number" value={input.age} onChange={(event) => update("age", Number(event.target.value))} />
+              <NumberField id="settings-age" min={13} max={100} invalid={ageInvalid} value={input.age} onChange={(value) => update("age", value)} />
             </div>
             <div>
               <label className="label-base" htmlFor="settings-height">Height cm</label>
-              <Input id="settings-height" type="number" value={input.height_cm} onChange={(event) => update("height_cm", Number(event.target.value))} />
+              <NumberField id="settings-height" min={80} max={260} invalid={heightInvalid} value={input.height_cm} onChange={(value) => update("height_cm", value)} />
             </div>
             <div>
               <label className="label-base" htmlFor="settings-weight">Weight kg</label>
-              <Input id="settings-weight" type="number" step={0.1} value={input.weight_kg} onChange={(event) => update("weight_kg", Number(event.target.value))} />
+              <NumberField id="settings-weight" min={25} max={400} step={0.1} invalid={weightInvalid} value={input.weight_kg} onChange={(value) => update("weight_kg", value)} />
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -524,6 +530,7 @@ function WaterSettings({
   const [goalText, setGoalText] = useState(() => waterDisplay(profile.water_goal_ml, "ml", profile.water_cup_ml));
   const [cupMl, setCupMl] = useState(profile.water_cup_ml);
   const [busy, setBusy] = useState(false);
+  const [attempted, setAttempted] = useState(false);
 
   useEffect(() => {
     setUnit("ml");
@@ -532,6 +539,8 @@ function WaterSettings({
   }, [profile.water_goal_ml, profile.water_cup_ml]);
 
   const currentMl = waterMl(Number(goalText), unit, cupMl);
+  const goalInvalid = attempted && (!Number.isFinite(currentMl) || currentMl < 250 || currentMl > 10000);
+  const cupInvalid = attempted && (!Number.isFinite(cupMl) || cupMl < 50 || cupMl > 1000);
 
   function changeUnit(next: WaterUnit) {
     const ml = waterMl(Number(goalText), unit, cupMl);
@@ -541,6 +550,7 @@ function WaterSettings({
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    setAttempted(true);
     const safeCup = Math.round(cupMl);
     const safeMl = Math.round(currentMl);
     if (!Number.isFinite(safeMl) || safeMl < 250 || safeMl > 10000) {
@@ -572,10 +582,11 @@ function WaterSettings({
             <div className="flex gap-2">
               <Input
                 id="water-goal"
-                type="number"
-                min={0}
-                step="any"
+                type="text"
+                inputMode="decimal"
                 value={goalText}
+                aria-invalid={goalInvalid}
+                className={goalInvalid ? "border-destructive focus-visible:ring-destructive" : ""}
                 onChange={(event) => setGoalText(event.target.value)}
               />
               <Select
@@ -593,14 +604,14 @@ function WaterSettings({
           <div>
             <label className="label-base" htmlFor="cup-size">Cup size</label>
             <div className="flex items-center gap-2">
-              <Input
+              <NumberField
                 id="cup-size"
-                type="number"
                 min={50}
                 max={1000}
                 step={10}
+                invalid={cupInvalid}
                 value={cupMl}
-                onChange={(event) => setCupMl(Number(event.target.value))}
+                onChange={setCupMl}
               />
               <span className="text-[12px] text-muted-foreground">ml</span>
             </div>

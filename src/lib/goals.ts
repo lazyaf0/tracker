@@ -53,9 +53,17 @@ export function calorieFloor(sex: BiologicalSex) {
   return 1350;
 }
 
-export function macrosFor(calories: number, weightKg: number, goalType: GoalType) {
-  const proteinPerKg = goalType === "lose" ? 2.0 : goalType === "gain" ? 1.8 : 1.8;
-  const protein = Math.round(clamp(proteinPerKg * weightKg, 50, 220));
+export function proteinPerKg(goalType: GoalType, activityLevel: ActivityLevel) {
+  const matrix: Record<GoalType, Record<ActivityLevel, number>> = {
+    lose: { sedentary: 0.9, light: 1.3, moderate: 1.6, active: 1.8, very_active: 2.0 },
+    maintain: { sedentary: 1.0, light: 1.2, moderate: 1.4, active: 1.6, very_active: 1.8 },
+    gain: { sedentary: 1.2, light: 1.4, moderate: 1.6, active: 1.8, very_active: 2.0 }
+  };
+  return matrix[goalType][activityLevel];
+}
+
+export function macrosFor(calories: number, weightKg: number, goalType: GoalType, activityLevel: ActivityLevel = "moderate") {
+  const protein = Math.round(clamp(proteinPerKg(goalType, activityLevel) * weightKg, 50, 220));
   const fat = Math.round(clamp((calories * 0.25) / 9, weightKg * 0.6, 140));
   const remaining = Math.max(0, calories - protein * 4 - fat * 9);
   const carbs = Math.round(remaining / 4);
@@ -72,7 +80,7 @@ export function calculateGoals(input: GoalCalculatorInput) {
   calories = Math.max(calorieFloor(input.sex), calories);
   if (input.calorie_override && input.calorie_override > 0) calories = input.calorie_override;
   calories = Math.round(calories / 10) * 10;
-  const macros = macrosFor(calories, input.weight_kg, input.goal_type);
+  const macros = macrosFor(calories, input.weight_kg, input.goal_type, input.activity_level);
   return {
     calories,
     maintenance_calories: Math.round(maintenance / 10) * 10,

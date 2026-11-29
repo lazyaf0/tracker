@@ -187,27 +187,69 @@ function PortionSheet({
   onSaved: (message: string) => void;
 }) {
   const { toast } = useToast();
-  const [quantity, setQuantity] = useState(1);
+  const [quantityText, setQuantityText] = useState("1");
+  const [gramsText, setGramsText] = useState("100");
   const [unit, setUnit] = useState(food?.default_unit ?? "g");
   const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!food) return;
-    setQuantity(1);
     setUnit(food.default_unit);
+    setQuantityText("1");
+    setGramsText(String(food.unit_grams?.[food.default_unit] ?? food.serving_grams ?? 100));
+    setTouched(false);
   }, [food?.id]);
 
   if (!food) return null;
   const units = Array.from(new Set([food.default_unit, ...Object.keys(food.unit_grams), "g"]));
-  const grams = gramsForPortion(food, quantity, unit) ?? (unit === "g" ? quantity : food.serving_grams ?? 100);
-  const scaled = scaleNutrients(food.per100g, grams);
+  const perUnit = food.unit_grams?.[unit] ?? (unit === "g" ? 1 : food.serving_grams ?? 100);
+  const grams = Number(gramsText);
+  const quantity = Number(quantityText) || 1;
+  const validGrams = Number.isFinite(grams) && grams > 0;
+  const showError = touched && !validGrams;
+  const scaled = scaleNutrients(food.per100g, validGrams ? grams : 0);
+
+  function changeQuantity(next: string) {
+    setQuantityText(next);
+    setTouched(true);
+    const value = Number(next);
+    if (!Number.isFinite(value) || value <= 0) return;
+    const nextGrams = gramsForPortion(food!, value, unit) ?? (unit === "g" ? value : food!.serving_grams ?? 100);
+    setGramsText(String(Math.round(nextGrams * 10) / 10));
+  }
+
+  function changeGrams(next: string) {
+    setGramsText(next);
+    setTouched(true);
+    const value = Number(next);
+    if (!Number.isFinite(value) || value <= 0) return;
+    if (unit === "g") {
+      setQuantityText(String(Math.round(value * 100) / 100));
+    } else if (perUnit > 0) {
+      setQuantityText(String(Math.round((value / perUnit) * 100) / 100));
+    }
+  }
+
+  function changeUnit(next: string) {
+    setUnit(next);
+    const value = Number(gramsText);
+    if (!Number.isFinite(value) || value <= 0) return;
+    const nextPerUnit = food!.unit_grams?.[next] ?? (next === "g" ? 1 : food!.serving_grams ?? 100);
+    setQuantityText(next === "g" ? String(value) : String(Math.round((value / Math.max(1, nextPerUnit)) * 100) / 100));
+  }
 
   async function add() {
     if (!food) return;
+    setTouched(true);
+    if (!validGrams) {
+      toast("Enter a weight greater than 0 g.", "error");
+      return;
+    }
     setBusy(true);
     try {
       const result = await saveLog({
-        raw_input: `${quantity} ${unit} ${food.name}`,
+        raw_input: `${quantityText || 1} ${unit} ${food.name}`,
         logged_at: isoForLocalDate(date),
         local_date: date,
         source: "manual",
@@ -219,9 +261,9 @@ function PortionSheet({
             barcode: food.barcode,
             serving_name: food.serving_name,
             serving_grams: food.serving_grams,
-            quantity,
+            quantity: quantityText ? quantity : 1,
             unit,
-            grams,
+            grams: validGrams ? grams : 1,
             per100g: food.per100g,
             unit_grams: food.unit_grams,
             default_unit: food.default_unit,
@@ -247,23 +289,36 @@ function PortionSheet({
       description={`${food.name}${food.brand ? ` · ${food.brand}` : ""}`}
     >
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="label-base" htmlFor="food-quantity">Quantity</label>
             <Input
               id="food-quantity"
-              type="number"
-              min={0.01}
-              step="any"
-              value={quantity}
-              onChange={(event) => setQuantity(Math.max(0.01, Number(event.target.value)))}
+              type="text"
+              inputMode="decimal"
+              value={quantityText}
+              onChange={(event) => changeQuantity(event.target.value)}
             />
           </div>
           <div>
             <label className="label-base" htmlFor="food-unit">Unit</label>
-            <Select id="food-unit" value={unit} onChange={(event) => setUnit(event.target.value)}>
+            <Select id="food-unit" value={unit} onChange={(event) => changeUnit(event.target.value)}>
               {units.map((name) => <option key={name} value={name}>{name}</option>)}
             </Select>
+          </div>
+          <div>
+            <label className="label-base" htmlFor="food-grams">Weight (g)</label>
+            <Input
+              id="food-grams"
+              type="text"
+              inputMode="decimal"
+              value={gramsText}
+              aria-invalid={showError}
+              className={showError ? "border-destructive focus-visible:ring-destructive" : ""}
+              onChange={(event) => changeGrams(event.target.value)}
+              onBlur={() => setTouched(true)}
+            />
+            {showError && <p className="mt-1 text-[10px] text-destructive">Enter a weight above 0 g.</p>}
           </div>
         </div>
 
@@ -271,7 +326,7 @@ function PortionSheet({
           <div className="flex items-end justify-between gap-3">
             <div>
               <p className="text-[11px] text-muted-foreground">Portion</p>
-              <p className="text-[20px] font-semibold numeric">{formatNumber(grams)} g</p>
+              <p className="text-[20px] font-semibold numeric">{formatNumber(validGrams ? grams : 0)} g</p>
             </div>
             <div className="text-right">
               <p className="text-[22px] font-semibold numeric">{formatNumber(scaled.calories)} kcal</p>
@@ -282,7 +337,7 @@ function PortionSheet({
           </div>
         </div>
 
-        <Button className="w-full" onClick={add} disabled={busy || grams <= 0}>
+        <Button className="w-full" onClick={add} disabled={busy || !validGrams}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
           Add to today
         </Button>
@@ -646,7 +701,7 @@ function ClearableNumber({
         const next = event.target.value;
         setText(next);
         const parsed = Number(next);
-        onChange(next.trim() && Number.isFinite(parsed) ? Math.max(min, parsed) : 0);
+        onChange(next.trim() && Number.isFinite(parsed) ? parsed : 0);
       }}
       onBlur={() => {
         focused.current = false;
@@ -654,7 +709,9 @@ function ClearableNumber({
         if (!text.trim() || !Number.isFinite(parsed)) {
           setText(value ? String(value) : "");
         } else {
-          setText(String(Math.max(min, parsed)));
+          const bounded = Math.max(min, parsed);
+          setText(String(bounded));
+          onChange(bounded);
         }
       }}
     />

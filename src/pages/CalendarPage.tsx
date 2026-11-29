@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/auth";
 import { getDailySummaries, getGoals, todayFor } from "@/lib/api";
-import { dateFromKey, formatDateKey, monthLabel, monthMatrix } from "@/lib/date";
+import { addDaysKey, dateFromKey, formatDateKey, monthLabel, monthMatrix } from "@/lib/date";
 import { formatNumber, formatSigned } from "@/lib/utils";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -36,11 +36,21 @@ export function CalendarPage() {
 
   const goal = goalsQuery.data?.calories ?? 2000;
   const map = useMemo(() => new Map((summaryQuery.data ?? []).map((row) => [row.local_date, row])), [summaryQuery.data]);
-  const loggedRows = (summaryQuery.data ?? []).filter((row) => row.calories > 0 || row.water_ml > 0 || row.weight_kg);
+  const mealRows = (summaryQuery.data ?? []).filter((row) => row.calories > 0);
   const average =
-    loggedRows.length > 0
-      ? loggedRows.reduce((sum, row) => sum + goal - row.calories, 0) / loggedRows.length
+    mealRows.length > 0
+      ? mealRows.reduce((sum, row) => sum + goal - row.calories, 0) / mealRows.length
       : null;
+  const mealStreak = useMemo(() => {
+    let cursor = today;
+    if (!(map.get(cursor)?.calories)) cursor = addDaysKey(cursor, -1);
+    let count = 0;
+    while ((map.get(cursor)?.calories ?? 0) > 0) {
+      count += 1;
+      cursor = addDaysKey(cursor, -1);
+    }
+    return count;
+  }, [map, today]);
 
   function shift(delta: number) {
     const next = addMonths(dateFromKey(anchor), delta);
@@ -123,7 +133,7 @@ export function CalendarPage() {
 
         <div className="grid grid-cols-3 divide-x divide-border border-t border-border bg-surface/30">
           {[
-            ["Days logged", String(loggedRows.length)],
+            ["Meal days", String(mealRows.length)],
             ["Avg remaining", average === null ? "—" : `${formatSigned(average)} kcal`],
             ["Goal", `${formatNumber(goal)} kcal`]
           ].map(([label, value]) => (
@@ -147,12 +157,12 @@ export function CalendarPage() {
           </p>
         </Card>
         <Card className="p-4">
-          <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Consistency</p>
+          <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Meal streak</p>
           <p className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.03em] numeric">
-            {loggedRows.length}<span className="ml-1 text-[12px] font-medium tracking-normal text-muted-foreground">days</span>
+            {mealStreak}<span className="ml-1 text-[12px] font-medium tracking-normal text-muted-foreground">days</span>
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            Logged in {monthLabel(anchor)}. A day counts when it has food or water.
+            Consecutive days with a meal entry in {monthLabel(anchor)}. A skipped day resets it.
           </p>
         </Card>
       </div>

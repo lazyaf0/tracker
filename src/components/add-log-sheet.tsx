@@ -522,20 +522,25 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
 function SavedFoodsTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Food | null>(null);
-  const [quantity, setQuantity] = useState(1);
-  const [grams, setGrams] = useState(100);
+  const [quantityText, setQuantityText] = useState("1");
+  const [gramsText, setGramsText] = useState("100");
+  const [touched, setTouched] = useState(false);
   const foodsQuery = useQuery({ queryKey: ["foods", search], queryFn: () => searchFoods(search, 40) });
 
   const perUnit = selected ? selected.unit_grams?.[selected.default_unit] ?? selected.serving_grams ?? 100 : 100;
+  const grams = Number(gramsText);
+  const validGrams = Number.isFinite(grams) && grams > 0;
 
   useEffect(() => {
     if (!selected) return;
-    setQuantity(1);
-    setGrams(perUnit);
+    setQuantityText("1");
+    setGramsText(String(perUnit));
+    setTouched(false);
   }, [selected?.id]);
 
   function add() {
-    if (!selected || grams <= 0) return;
+    setTouched(true);
+    if (!selected || !validGrams) return;
     onAdd({
       food_id: selected.id,
       name: selected.name,
@@ -543,9 +548,9 @@ function SavedFoodsTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
       barcode: selected.barcode,
       serving_name: selected.serving_name,
       serving_grams: selected.serving_grams,
-      quantity: Math.max(1, quantity),
+      quantity: Math.max(1, Number(quantityText) || 1),
       unit: selected.default_unit || "serving",
-      grams: Math.max(1, grams),
+      grams,
       per100g: selected.per100g,
       unit_grams: selected.unit_grams,
       default_unit: selected.default_unit,
@@ -577,18 +582,43 @@ function SavedFoodsTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
           <div className="mt-3 grid grid-cols-2 gap-2">
             <label className="space-y-1.5">
               <span className="label-base">Quantity</span>
-              <Input type="number" min={1} step={1} value={quantity} onChange={(event) => { const next = Number(event.target.value) || 1; setQuantity(next); setGrams(Math.max(1, Math.round(next * perUnit))); }} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                value={quantityText}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setQuantityText(next);
+                  const value = Number(next);
+                  if (Number.isFinite(value) && value > 0) setGramsText(String(Math.round(value * perUnit)));
+                }}
+              />
             </label>
             <label className="space-y-1.5">
               <span className="label-base">Weight (g)</span>
-              <Input type="number" min={1} step={1} value={grams} onChange={(event) => setGrams(Number(event.target.value) || 0)} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                value={gramsText}
+                aria-invalid={touched && !validGrams}
+                className={touched && !validGrams ? "border-destructive focus-visible:ring-destructive" : ""}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setGramsText(next);
+                  setTouched(true);
+                  const value = Number(next);
+                  if (Number.isFinite(value) && value > 0 && perUnit > 0) setQuantityText(String(Math.round((value / perUnit) * 100) / 100));
+                }}
+                onBlur={() => setTouched(true)}
+              />
+              {touched && !validGrams && <span className="text-[10px] text-destructive">Enter a weight above 0 g.</span>}
             </label>
           </div>
           <div className="mt-2 flex items-center justify-between">
             <p className="text-[10px] text-muted-foreground">
-              {formatNumber(scaleNutrients(selected.per100g, grams).calories)} kcal · {formatNumber(scaleNutrients(selected.per100g, grams).protein, 1)}g protein
+              {formatNumber(scaleNutrients(selected.per100g, validGrams ? grams : 0).calories)} kcal · {formatNumber(scaleNutrients(selected.per100g, validGrams ? grams : 0).protein, 1)}g protein
             </p>
-            <Button size="sm" onClick={add}><Plus className="size-3.5" /> Add to stack</Button>
+            <Button size="sm" onClick={add} disabled={!validGrams}><Plus className="size-3.5" /> Add to stack</Button>
           </div>
         </div>
       ) : null}
@@ -629,9 +659,12 @@ function BarcodeTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
   const { toast } = useToast();
   const [code, setCode] = useState("");
   const [product, setProduct] = useState<Awaited<ReturnType<typeof getBarcodeProduct>> | null>(null);
-  const [grams, setGrams] = useState(100);
+  const [gramsText, setGramsText] = useState("100");
+  const [touched, setTouched] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const grams = Number(gramsText);
+  const validGrams = Number.isFinite(grams) && grams > 0;
 
   async function lookup(raw = code) {
     const value = raw.trim();
@@ -641,7 +674,8 @@ function BarcodeTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
       const found = await getBarcodeProduct(value);
       setProduct(found);
       setCode(found.barcode || value);
-      setGrams(found.serving_grams ?? 100);
+      setGramsText(String(found.serving_grams ?? 100));
+      setTouched(false);
     } catch (error) {
       toast(errorMessage(error, "Could not find that barcode."), "error");
     } finally {
@@ -650,7 +684,8 @@ function BarcodeTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
   }
 
   function add() {
-    if (!product || grams <= 0) return;
+    setTouched(true);
+    if (!product || !validGrams) return;
     onAdd({
       food_id: product.food_id ?? null,
       name: product.name,
@@ -692,9 +727,18 @@ function BarcodeTab({ onAdd }: { onAdd: (item: SaveLogItem) => void }) {
           <div className="mt-3 flex items-end gap-2">
             <label className="flex-1 space-y-1.5">
               <span className="label-base">Weight (g)</span>
-              <Input type="number" min={1} value={grams} onChange={(event) => setGrams(Number(event.target.value) || 0)} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                value={gramsText}
+                aria-invalid={touched && !validGrams}
+                className={touched && !validGrams ? "border-destructive focus-visible:ring-destructive" : ""}
+                onChange={(event) => { setGramsText(event.target.value); setTouched(true); }}
+                onBlur={() => setTouched(true)}
+              />
+              {touched && !validGrams && <span className="text-[10px] text-destructive">Enter a weight above 0 g.</span>}
             </label>
-            <Button onClick={add} disabled={grams <= 0}><Plus className="size-3.5" /> Add to stack</Button>
+            <Button onClick={add} disabled={!validGrams}><Plus className="size-3.5" /> Add to stack</Button>
           </div>
           <p className="mt-2 text-[10px] text-muted-foreground">Save it from Food items if you want it in your library.</p>
         </div>

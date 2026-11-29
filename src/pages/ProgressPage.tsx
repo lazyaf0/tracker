@@ -20,6 +20,8 @@ export function ProgressPage() {
   const today = profile ? todayFor(profile) : todayIso().slice(0, 10);
   const [weight, setWeight] = useState("");
   const [weightDate, setWeightDate] = useState(today);
+  const [attempted, setAttempted] = useState(false);
+  const weightInvalid = attempted && (!Number(weight) || Number(weight) < 20 || Number(weight) > 300);
   const [busy, setBusy] = useState(false);
 
   const weightsQuery = useQuery({ queryKey: ["weights"], queryFn: () => getWeights(90), enabled: Boolean(profile) });
@@ -55,6 +57,7 @@ export function ProgressPage() {
 
   async function submitWeight(event: FormEvent) {
     event.preventDefault();
+    setAttempted(true);
     const value = Number(weight);
     if (!value || value < 20 || value > 300) {
       toast("Enter a weight between 20 and 300 kg.", "error");
@@ -142,7 +145,16 @@ export function ProgressPage() {
             </div>
             <div>
               <label className="label-base" htmlFor="weight">{selectedWeight ? "Update weight (kg)" : "Weight (kg)"}</label>
-              <Input id="weight" type="number" min={20} max={300} step={0.1} value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="e.g. 72.4" />
+              <Input
+                id="weight"
+                type="text"
+                inputMode="decimal"
+                value={weight}
+                onChange={(event) => setWeight(event.target.value)}
+                placeholder="e.g. 72.4"
+                aria-invalid={weightInvalid}
+                className={weightInvalid ? "border-destructive focus-visible:ring-destructive" : ""}
+              />
             </div>
             <Button type="submit" disabled={busy}>{busy ? "Saving…" : selectedWeight ? "Update" : "Log weight"}</Button>
           </form>
