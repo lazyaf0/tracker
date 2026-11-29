@@ -75,6 +75,8 @@ In Supabase → Authentication → Email Templates → Magic Link, use a six-dig
 
 Set OTP length to 6 and expiry to 600 seconds. Set Site URL to `https://tracker.lazyaf.party`. Add only production redirect URLs unless you separately run another environment.
 
+Also check **Authentication → Email Templates → Confirm signup**. A first-time account uses this template, while later sign-ins use **Magic Link**. The app supports both flows: leaving the default confirmation-link template works because opening the link signs the user in, and the login screen tells first-time users to click it. If you want a code on the very first email too, put the same `{{ .Token }}` template in **Confirm signup**.
+
 Supabase does not always expose a “send test email” button. Test by signing in with a real email and checking the inbox. If the email does not arrive, check Resend → Emails for a delivery log, then re-check SMTP values.
 
 **Friends joining:** keep signups enabled until everyone has signed in, then turn them off in **Admin**. Existing users can still request codes. If you want a manual allowlist instead, add addresses to `allowed_emails`; the signup trigger checks that table even when public signups are off.

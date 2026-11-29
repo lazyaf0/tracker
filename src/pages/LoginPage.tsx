@@ -25,7 +25,7 @@ export function LoginPage() {
     try {
       await signInWithOtp(email.trim().toLowerCase());
       setStep("code");
-      toast("Code sent. Check your inbox.", "success");
+      toast("Email sent. First time? Open the confirmation link in your inbox.", "success");
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not send the code.", "error");
     } finally {
@@ -98,8 +98,8 @@ export function LoginPage() {
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
             {step === "email"
-              ? "Sign in with a one-time code. No password to remember."
-              : `We sent a six-digit code to ${email}. It expires in ten minutes.`}
+              ? "Sign in with your email. New accounts get a confirmation link; later sign-ins get a six-digit code."
+              : `We sent an email to ${email}. First time here? Open the confirmation link in that email. Already signed in before? Enter the six-digit code from the email.`}
           </p>
 
           {isDemo ? (
@@ -126,7 +126,7 @@ export function LoginPage() {
                 />
               </div>
               <Button type="submit" size="lg" className="w-full" disabled={busy}>
-                {busy ? "Sending…" : "Send sign-in code"}
+                {busy ? "Sending…" : "Send email"}
                 {!busy && <ArrowRight className="size-4" />}
               </Button>
               <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
@@ -151,6 +151,9 @@ export function LoginPage() {
                   required
                 />
               </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                New account? Clicking the link in the email signs you in automatically. You do not need to paste the link here.
+              </p>
               <Button type="submit" size="lg" className="w-full" disabled={busy}>
                 {busy ? "Checking…" : "Sign in"}
               </Button>
