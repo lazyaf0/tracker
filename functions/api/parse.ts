@@ -96,6 +96,7 @@ Critical rules:
 - Never convert a cooked weight into a dry weight unless the user explicitly says dry. Never add ingredients, sides, garnishes or brands the user did not mention.
 - Never return both a dish and its components. Never return the same ingredient twice.
 - Use cooked/raw state when the user says it. "3 eggs boiled" means state="boiled", quantity=3, unit="egg", grams=150.
+- Preserve the cut and bone state. "chicken bone in" is bone-in chicken, not chicken breast; "mutton curry" is not "lamb chops". If the exact cut is not in a reference database, estimate the named food rather than substituting a different one.
 - unit_grams maps common count units to grams: egg=50, chapati/roti=40, idli=50, dosa=90, banana=118, apple=180, slice=30, scoop=30, cup=240 (or the real food density), tbsp=15, tsp=5.
 - If quantity is in grams or ml, grams equals that quantity. If the user names a count, use unit_grams.
 - Include realistic fiber, sugar, sodium and fat detail for the food. Never invent absurd precision.
@@ -335,16 +336,17 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
     const user = await getUser(request, env);
     if (!user) return json({ error: "Please sign in again." }, 401);
 
-    const body = (await request.json().catch(() => ({}))) as { text?: string; date?: string; timezone?: string };
+    const body = (await request.json().catch(() => ({}))) as { text?: string; date?: string; timezone?: string; fresh?: boolean };
     const text = String(body.text ?? "").trim();
     if (text.length < 2) return json({ error: "Describe what you ate first." }, 400);
     if (text.length > 1200) return json({ error: "That description is too long. Try fewer items at once." }, 400);
 
     const normalized = normalizeText(text);
-    // v2 invalidates old composite-dish results that split "soya and potato sabji"
-    // into a dry soya item plus a separate sabji.
-    const key = await sha256(`v2:${normalized}`);
-    const cached = await getCached(env, key);
+    // v3 invalidates old composite/fuzzy-match results. A `fresh` request is
+    // an explicit user refresh: skip the read, but replace the cache entry
+    // with the new result.
+    const key = await sha256(`v3:${normalized}`);
+    const cached = body.fresh ? null : await getCached(env, key);
     if (cached) return json({ ...cached, cached: true });
 
     const geminiReady = Boolean(env.GEMINI_API_KEY?.trim());

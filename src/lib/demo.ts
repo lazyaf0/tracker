@@ -321,34 +321,15 @@ function persistState() {
   localStorage.setItem(KEY, JSON.stringify(memoryState));
 }
 
-function matchFood(query: string) {
+function matchFoodExact(query: string) {
   const state = loadState();
-  const variants = foodQueryVariants(query);
-
-  for (const variant of variants) {
+  for (const variant of foodQueryVariants(query)) {
     const exactId = state.aliases[variant];
     if (exactId) return state.foods.find((food) => food.id === exactId) ?? null;
     const direct = state.foods.find((food) => normalizeText(food.name) === variant);
     if (direct) return direct;
   }
-
-  let best: { food: Food; score: number } | null = null;
-  for (const food of state.foods) {
-    const names = [
-      normalizeText(food.name),
-      ...Object.keys(state.aliases).filter((alias) => state.aliases[alias] === food.id)
-    ];
-    for (const variant of variants) {
-      for (const name of names) {
-        let score = 0;
-        if (name === variant) score = 100;
-        else if (name.startsWith(variant) || variant.startsWith(name)) score = 70;
-        else if (name.includes(variant) || variant.includes(name)) score = 40;
-        if (score > (best?.score ?? 0)) best = { food, score };
-      }
-    }
-  }
-  return best && best.score >= 40 ? best.food : null;
+  return null;
 }
 
 function demoNowKey() {
@@ -415,7 +396,7 @@ export function demoParseText(text: string): ParseItem[] {
   const items: ParseItem[] = [];
   for (const fragment of fragments.length ? fragments : [text]) {
     const parsed = parseFragment(fragment);
-    const food = matchFood(parsed.name);
+    const food = matchFoodExact(parsed.name);
     if (food) {
       const item = itemFromFood(food, parsed.quantity, parsed.unit);
       if (item) {

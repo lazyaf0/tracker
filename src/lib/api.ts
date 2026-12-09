@@ -59,7 +59,7 @@ import type {
   WeightLog
 } from "./types";
 import { normalizeNutrients, scaleNutrients, sumNutrients } from "./nutrients";
-import { parseFragment, splitMealInput, itemFromFood } from "./parser";
+import { foodQueryVariants, parseFragment, splitMealInput, itemFromFood } from "./parser";
 import { localDateToIso, trackerDateKey } from "./date";
 import { enqueueLog, flushOfflineQueue } from "./offline";
 import { normalizeText, round } from "./utils";
@@ -520,6 +520,29 @@ export async function getDailySummaries(start: string, end: string): Promise<Dai
   }));
 }
 
+async function matchCachedFood(name: string): Promise<Food | null> {
+  for (const variant of foodQueryVariants(name)) {
+    const exact = await supabase.rpc("match_food_exact", { p_query: variant, p_limit: 1 });
+    if (!exact.error) {
+      const food = (exact.data ?? [])[0] as Food | undefined;
+      if (food) return food;
+      continue;
+    }
+
+    // Until 0006_strict_food_match.sql is applied, fall back to the fuzzy
+    // RPC but accept only a whole-name or whole-prefix match. This prevents
+    // "chicken bone in" from becoming "Chicken breast, cooked".
+    const fuzzy = await supabase.rpc("match_food", { p_query: variant, p_limit: 1 });
+    if (fuzzy.error) continue;
+    const candidate = (fuzzy.data ?? [])[0] as Food | undefined;
+    if (!candidate) continue;
+    const foodName = normalizeText(candidate.name);
+    const query = normalizeText(variant);
+    if (foodName === query || foodName.startsWith(`${query} `)) return candidate;
+  }
+  return null;
+}
+
 async function resolveKnownItems(text: string): Promise<{ resolved: ParseItem[]; unresolved: string[] }> {
   const fragments = splitMealInput(text);
   const resolved: ParseItem[] = [];
@@ -531,12 +554,7 @@ async function resolveKnownItems(text: string): Promise<{ resolved: ParseItem[];
       unresolved.push(fragment);
       continue;
     }
-    const { data, error } = await supabase.rpc("match_food", { p_query: parsed.name, p_limit: 1 });
-    if (error) {
-      unresolved.push(fragment);
-      continue;
-    }
-    const food = (data ?? [])[0] as Food | undefined;
+    const food = await matchCachedFood(parsed.name);
     const item = food
       ? itemFromFood(
           {
@@ -557,18 +575,23 @@ async function resolveKnownItems(text: string): Promise<{ resolved: ParseItem[];
 
 const COMPOSITE_DESCRIPTION = /\b(sabji|sabzi|curry|masala|stew|casserole|thali)\b|\d+\s*%\s*(?:soya|paneer|chicken|rice|potato|veg|vegetable)/i;
 
-export async function parseMealText(text: string, timezone: string, date: string): Promise<ParseResponse> {
+export async function parseMealText(
+  text: string,
+  timezone: string,
+  date: string,
+  options?: { fresh?: boolean }
+): Promise<ParseResponse> {
   if (!isSupabaseConfigured) {
     return { items: demoParseText(text), provider: "demo" };
   }
   const session = await requireSession();
 
-  // Composite dishes need the AI to see the whole sentence. Splitting them at
-  // "and" turns "soya and potato sabji" into a fake standalone soya item.
-  const known = COMPOSITE_DESCRIPTION.test(text)
+  // Editing an item and pressing refresh must never be answered by an old
+  // cache entry. Composite dishes also need the AI to see the whole sentence.
+  const known = options?.fresh || COMPOSITE_DESCRIPTION.test(text)
     ? { resolved: [] as ParseItem[], unresolved: [text] }
     : await resolveKnownItems(text);
-  if (known.resolved.length && !known.unresolved.length) {
+  if (!options?.fresh && known.resolved.length && !known.unresolved.length) {
     return { items: known.resolved, provider: "cache", cached: true };
   }
 
@@ -579,7 +602,7 @@ export async function parseMealText(text: string, timezone: string, date: string
       "content-type": "application/json",
       authorization: `Bearer ${session.access_token}`
     },
-    body: JSON.stringify({ text: textForAi, timezone, date })
+    body: JSON.stringify({ text: textForAi, timezone, date, fresh: Boolean(options?.fresh) })
   });
 
   if (!response.ok) {

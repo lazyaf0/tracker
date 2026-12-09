@@ -1,6 +1,6 @@
 import type { IScannerControls } from "@zxing/browser";
-import { CameraOff, Loader2, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { CameraOff, ImagePlus, Loader2, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 
 type ScannerState = "starting" | "scanning" | "error";
@@ -25,10 +25,13 @@ function cameraErrorMessage(error: unknown) {
 
 export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const onDetectedRef = useRef(onDetected);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ScannerState>("starting");
   const [message, setMessage] = useState("Waiting for camera permission…");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   onDetectedRef.current = onDetected;
 
   useEffect(() => {
@@ -173,6 +176,25 @@ export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => v
     };
   }, [attempt]);
 
+  async function scanFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setUploadError("");
+    const url = URL.createObjectURL(file);
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const result = await new BrowserMultiFormatReader().decodeFromImageUrl(url);
+      onDetectedRef.current(result.getText());
+    } catch {
+      setUploadError("No barcode was found in that photo. Try a closer, sharper picture.");
+    } finally {
+      URL.revokeObjectURL(url);
+      setUploading(false);
+    }
+  }
+
   return (
     <div className="space-y-2.5">
       <div className="relative overflow-hidden rounded-xl border border-border bg-black">
@@ -199,7 +221,17 @@ export function BarcodeScanner({ onDetected }: { onDetected: (code: string) => v
           </div>
         )}
       </div>
-      {state === "scanning" && <p className="text-center text-[11px] text-muted-foreground">{message}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-muted-foreground">
+          {state === "scanning" ? message : "Camera not working? Use a photo instead."}
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
+          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
+          {uploading ? "Reading photo…" : "Upload barcode photo"}
+        </Button>
+        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={scanFile} />
+      </div>
+      {uploadError && <p className="text-[11px] text-destructive">{uploadError}</p>}
     </div>
   );
 }

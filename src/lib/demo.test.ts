@@ -45,6 +45,14 @@ describe("demo ingredient memory", () => {
     expect(items[1]).toMatchObject({ quantity: 3, grams: 180 });
   });
 
+  it("does not fuzzy-match chicken bone in to chicken breast", () => {
+    const items = demoParseText("200 gm chicken bone in");
+    expect(items).toHaveLength(1);
+    expect(items[0].name.toLowerCase()).not.toContain("breast");
+    expect(items[0]).toMatchObject({ grams: 200 });
+    expect(items[0].confidence).toBeLessThan(0.65);
+  });
+
   it("keeps the seeded day at the screenshot total", () => {
     const today = trackerDateKey(new Date(), "Asia/Kolkata", 6);
     const dashboard = demoGetDashboard(today);

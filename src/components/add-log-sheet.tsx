@@ -280,13 +280,13 @@ function DescribeTab({ date, profile, onSaved }: { date: string; profile: Profil
   async function refetchItem(index: number) {
     const item = items?.[index];
     if (!item || !item.name.trim() || refreshing !== null) return;
-    if (item.name.trim() === item.originalName.trim()) return;
     setRefreshing(index);
     try {
       const response = await parseMealText(
         `${Math.round(item.grams)} g ${item.name.trim()}`,
         profile.timezone,
-        date
+        date,
+        { fresh: true }
       );
       const match = response.items[0];
       if (!match) {

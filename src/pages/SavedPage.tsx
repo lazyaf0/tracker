@@ -277,7 +277,7 @@ function CustomMealSheet({
     if (!item || !item.name.trim() || item.grams <= 0) return;
     setRefreshing(index);
     try {
-      const result = await parseMealText(`${item.grams} g ${item.name}`, profile.timezone, date);
+      const result = await parseMealText(`${item.grams} g ${item.name}`, profile.timezone, date, { fresh: true });
       const next = result.items[0];
       if (next) {
         updateItem(index, {
