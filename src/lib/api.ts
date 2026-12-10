@@ -59,7 +59,7 @@ import type {
   WeightLog
 } from "./types";
 import { normalizeNutrients, scaleNutrients, sumNutrients } from "./nutrients";
-import { foodQueryVariants, parseFragment, splitMealInput, itemFromFood } from "./parser";
+import { foodQueryVariants, isRecipeSegment, parseFragment, splitMealInput, splitTopLevelSegments, itemFromFood } from "./parser";
 import { localDateToIso, trackerDateKey } from "./date";
 import { enqueueLog, flushOfflineQueue } from "./offline";
 import { normalizeText, round } from "./utils";
@@ -544,30 +544,40 @@ async function matchCachedFood(name: string): Promise<Food | null> {
 }
 
 async function resolveKnownItems(text: string): Promise<{ resolved: ParseItem[]; unresolved: string[] }> {
-  const fragments = splitMealInput(text);
   const resolved: ParseItem[] = [];
   const unresolved: string[] = [];
 
-  for (const fragment of fragments) {
-    const parsed = parseFragment(fragment);
-    if (!parsed.name || /\d/.test(parsed.name)) {
-      unresolved.push(fragment);
+  for (const segment of splitTopLevelSegments(text)) {
+    // A recipe sentence describes one dish. Never turn its ingredients into
+    // separate log entries; send the whole sentence to the AI so it can build
+    // a single composite item.
+    if (isRecipeSegment(segment) || COMPOSITE_DESCRIPTION.test(segment)) {
+      unresolved.push(segment);
       continue;
     }
-    const food = await matchCachedFood(parsed.name);
-    const item = food
-      ? itemFromFood(
-          {
-            ...food,
-            per100g: normalizeNutrients(food.per100g),
-            unit_grams: food.unit_grams ?? {}
-          },
-          parsed.quantity,
-          parsed.unit
-        )
-      : null;
-    if (item) resolved.push(item);
-    else unresolved.push(fragment);
+
+    const fragments = splitMealInput(segment);
+    for (const fragment of fragments.length ? fragments : [segment]) {
+      const parsed = parseFragment(fragment);
+      if (!parsed.name || /\d/.test(parsed.name)) {
+        unresolved.push(fragment);
+        continue;
+      }
+      const food = await matchCachedFood(parsed.name);
+      const item = food
+        ? itemFromFood(
+            {
+              ...food,
+              per100g: normalizeNutrients(food.per100g),
+              unit_grams: food.unit_grams ?? {}
+            },
+            parsed.quantity,
+            parsed.unit
+          )
+        : null;
+      if (item) resolved.push(item);
+      else unresolved.push(fragment);
+    }
   }
 
   return { resolved, unresolved };
@@ -586,16 +596,18 @@ export async function parseMealText(
   }
   const session = await requireSession();
 
-  // Editing an item and pressing refresh must never be answered by an old
-  // cache entry. Composite dishes also need the AI to see the whole sentence.
-  const known = options?.fresh || COMPOSITE_DESCRIPTION.test(text)
+  // A recipe must reach the AI intact so it can build one composite item.
+  // Composite dishes also need the AI to see the whole sentence, and an
+  // explicit refresh must never be answered from cache.
+  const wholeIsRecipe = isRecipeSegment(text) || COMPOSITE_DESCRIPTION.test(text);
+  const known = options?.fresh || wholeIsRecipe
     ? { resolved: [] as ParseItem[], unresolved: [text] }
     : await resolveKnownItems(text);
   if (!options?.fresh && known.resolved.length && !known.unresolved.length) {
     return { items: known.resolved, provider: "cache", cached: true };
   }
 
-  const textForAi = known.resolved.length ? known.unresolved.join(", ") : text;
+  const textForAi = known.unresolved.length ? known.unresolved.join("\n") : text;
   const response = await fetch("/api/parse", {
     method: "POST",
     headers: {

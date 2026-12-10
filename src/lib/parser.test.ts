@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localFallbackItem, normalizeAiItem, parseFragment, splitMealInput, totalsForItems } from "./parser";
+import { isRecipeSegment, localFallbackItem, normalizeAiItem, parseFragment, splitMealInput, splitTopLevelSegments, totalsForItems } from "./parser";
 import { EMPTY_NUTRIENTS } from "./types";
 
 describe("meal text parser", () => {
@@ -36,6 +36,27 @@ describe("meal text parser", () => {
     expect(item.quantity).toBe(3);
     expect(item.unit).toBe("piece");
     expect(item.grams).toBe(180);
+  });
+
+  it("treats a dish with a stated recipe as one composite, not a food list", () => {
+    expect(
+      isRecipeSegment(
+        "200gms portion of chickpea masala, made from 50gms raw soya chunks and 100gms of uncooked chickpeas"
+      )
+    ).toBe(true);
+    expect(
+      isRecipeSegment("200g soya chickpea masala made with 50g soya chunks and 100g chickpeas, total cooked weight 600g")
+    ).toBe(true);
+  });
+
+  it("does not treat a plain multi-food list as a recipe", () => {
+    expect(isRecipeSegment("2 eggs and 3 chapatis")).toBe(false);
+  });
+
+  it("splits top-level foods on new lines and semicolons", () => {
+    expect(
+      splitTopLevelSegments("200g masala made with 50g soya\n50 ml curd; 3 eggs\n20g green peas")
+    ).toEqual(["200g masala made with 50g soya", "50 ml curd", "3 eggs", "20g green peas"]);
   });
 });
 

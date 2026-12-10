@@ -223,6 +223,33 @@ export function splitMealInput(text: string) {
     .filter((part) => part.length > 1);
 }
 
+// A sentence like "200 g masala made with 50 g soya and 100 g chickpeas" is
+// one dish, not three log entries. Detect it before splitMealInput is allowed
+// to chop it into ingredient lookups.
+const RECIPE_CLAUSE =
+  /\b(?:made\s+(?:from|with|using|of)|ingredients?|recipe|contains|total\s+cooked(?:\s+(?:weight|yield))?|cooked\s+(?:weight|yield)|portion\s+of)\b/i;
+
+const MEASURED =
+  String.raw`\d+(?:[.,]\d+)?\s*(?:g|gm|gms|kg|ml|l|tbsp|tablespoons?|tsp|teaspoons?|cups?|scoops?|bowls?|slices?)`;
+
+const MULTIPLE_MEASURED = new RegExp(
+  String.raw`\b${MEASURED}\b[\s\S]*\b(?:and|,)\b[\s\S]*\b${MEASURED}\b`,
+  "i"
+);
+
+/** True when a single input describes one dish built from several ingredients. */
+export function isRecipeSegment(text: string) {
+  return RECIPE_CLAUSE.test(text) || MULTIPLE_MEASURED.test(text);
+}
+
+/** Split a free-form entry into top-level foods, before ingredient parsing. */
+export function splitTopLevelSegments(text: string) {
+  return text
+    .split(/\r?\n|;/)
+    .map((part) => part.replace(/^[-•*]\s*/, "").trim())
+    .filter((part) => part.length > 1);
+}
+
 function singularUnit(unit: string) {
   const normalized = UNIT_ALIASES[unit.toLowerCase()] ?? unit.toLowerCase();
   return normalized;

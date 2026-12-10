@@ -22,7 +22,7 @@ import type {
 import { EMPTY_NUTRIENTS, type Nutrients } from "./types";
 import { normalizeNutrients, scaleNutrients, sumNutrients } from "./nutrients";
 import { addDaysKey, trackerDateKey } from "./date";
-import { foodQueryVariants, itemFromFood, localFallbackItem, parseFragment, splitMealInput } from "./parser";
+import { foodQueryVariants, isRecipeSegment, itemFromFood, localFallbackItem, parseFragment, splitMealInput, splitTopLevelSegments } from "./parser";
 import { formatNumber, normalizeText, round, titleCase } from "./utils";
 
 const KEY = "tracker.demo.v3";
@@ -392,19 +392,27 @@ export function demoGetDashboard(date: string): DashboardData {
 
 export function demoParseText(text: string): ParseItem[] {
   const state = loadState();
-  const fragments = splitMealInput(text);
   const items: ParseItem[] = [];
-  for (const fragment of fragments.length ? fragments : [text]) {
-    const parsed = parseFragment(fragment);
-    const food = matchFoodExact(parsed.name);
-    if (food) {
-      const item = itemFromFood(food, parsed.quantity, parsed.unit);
-      if (item) {
-        items.push(item);
-        continue;
-      }
+  for (const segment of splitTopLevelSegments(text)) {
+    // Demo mode cannot estimate a whole recipe, but it should still keep the
+    // dish as one item instead of logging each ingredient.
+    if (isRecipeSegment(segment)) {
+      items.push(localFallbackItem(segment));
+      continue;
     }
-    items.push(localFallbackItem(fragment));
+    const fragments = splitMealInput(segment);
+    for (const fragment of fragments.length ? fragments : [segment]) {
+      const parsed = parseFragment(fragment);
+      const food = matchFoodExact(parsed.name);
+      if (food) {
+        const item = itemFromFood(food, parsed.quantity, parsed.unit);
+        if (item) {
+          items.push(item);
+          continue;
+        }
+      }
+      items.push(localFallbackItem(fragment));
+    }
   }
   const today = demoNowKey();
   state.aiUsage[today] = (state.aiUsage[today] ?? 0) + 1;

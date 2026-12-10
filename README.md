@@ -9,6 +9,7 @@ A small, private calorie and macro tracker. Describe a meal in plain language an
 - Natural-language meal logging with Gemini Flash-Lite, then Groq fallback.
 - Ingredient memory: known foods and aliases are resolved from your food library before AI is called.
 - Saved meals/combos that expand into one entry with separate ingredient macros.
+- Composite recipes: describe a dish with its ingredients and, ideally, the total cooked weight. It is logged as one item scaled to the portion you ate, not one item per ingredient.
 - A searchable food-items library for individual ingredients, with manual foods and Open Food Facts barcode lookup.
 - Calories, carbs, protein, fat, fibre, sugar, sodium and the full nutrient detail table.
 - Water, weight, exercise, goal calculator, streaks/leaderboard, calendar and 30-day progress.

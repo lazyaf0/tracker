@@ -45,6 +45,19 @@ describe("demo ingredient memory", () => {
     expect(items[1]).toMatchObject({ quantity: 3, grams: 180 });
   });
 
+  it("keeps a recipe as one composite item instead of logging each ingredient", () => {
+    const items = demoParseText(
+      "200gm of soya chickpea masala made with 50gm soya chunks and 100gms chickpea, total cooked weight 600gms\n50 ml curd\n3 eggs\n20gms green pea roasted"
+    );
+
+    expect(items).toHaveLength(4);
+    expect(items[0].name.toLowerCase()).toContain("masala");
+    expect(items[0].grams).toBe(200);
+    expect(items[1].name.toLowerCase()).toContain("curd");
+    expect(items[2].grams).toBe(150);
+    expect(items[3].grams).toBe(20);
+  });
+
   it("does not fuzzy-match chicken bone in to chicken breast", () => {
     const items = demoParseText("200 gm chicken bone in");
     expect(items).toHaveLength(1);
